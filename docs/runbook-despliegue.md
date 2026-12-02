@@ -87,7 +87,7 @@ reenvía `/api/*` a la API.
 |---|---|
 | Rama | `main` |
 | Root Directory | la raíz del repositorio (vacío o `/`) |
-| Node | 20 o 22 (el `package.json` de la raíz exige `>=20 <23`) |
+| Node | 22 (el `package.json` de la raíz exige `>=22 <23`) |
 | Build Command | `npm run build` |
 | Start Command | `npm start` |
 | Port | `3000` |
@@ -522,7 +522,7 @@ prueba de humo (§3) son los mismos, con estas diferencias.
 |---|---|
 | Rama | `main` |
 | Root Directory | `backend` |
-| Node | 20 o 22 (el proyecto exige `>=20 <23`) |
+| Node | 22 (el proyecto exige `>=22 <23`) |
 | Build Command | `npm install && npx prisma generate && npm run build` |
 | Start Command | `npx prisma migrate deploy && exec node dist/main.js` |
 | Port | `3000` |

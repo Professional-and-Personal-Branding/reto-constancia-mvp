@@ -9,7 +9,7 @@
     "lenguajes": ["typescript"],
     "gestor": "npm",
     "frameworks": ["nestjs 11", "next 15", "react", "prisma 5", "passport (JWT)"],
-    "runtime": "node 20 (backend/Dockerfile: node:20-bookworm-slim, multi-etapa)",
+    "runtime": "node 22 (backend/Dockerfile: node:22-bookworm-slim, multi-etapa)",
     "monorepo": false,
     "paquetes": ["backend", "frontend", "e2e"]
   },
