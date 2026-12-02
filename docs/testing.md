@@ -149,6 +149,38 @@ Testing Library, y el corredor ya tiene dónde enchufarlas.
 Cada release se valida corriendo la batería completa en local antes de desplegar. Se anota
 aquí la versión, la fecha, el entorno y el resultado por suite.
 
+### 2026-12-02 · rama `feature/node22-base-image` (imágenes sobre Node 22 fijado por digest)
+
+Entorno: Windows 11, Node 22.23.1, Postgres 16 en Docker (puerto 5433), Docker 29.10.1. Base reiniciada con
+`npx prisma migrate reset --force` antes de la batería y antes del validador. Sin migraciones. Digest del índice
+multiplataforma de `node:22-bookworm-slim`:
+`sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb`.
+
+**Batería** (`node scripts/run-tests.mjs`): **14 de 14 pasos en verde**. Una primera corrida falló en el login de
+Playwright porque el árbol de trabajo nuevo no tenía `frontend/.env.local`; se copió y se repitió entera.
+`rtk proxy npx tsc --noEmit -p .` en `backend/` sin errores y `npm audit --omit=dev` en `backend/`, `frontend/` y
+`e2e/` con 0 avisos.
+
+**Catálogo** (`node scripts/validate-test-cases.mjs`): **173 de 173 casos aprobados** (170 automatizados, 3
+manuales) con 971 pruebas y 0 fallidas; "Pruebas sin caso: 0". `openspec validate --all --strict` (CLI 1.14.0):
+21 de 21.
+
+**Contenedores:** `Dockerfile.single-service` y `backend/Dockerfile` compilan y `node -v` imprime `v22.23.5` en
+ambos. Imagen del servicio único con `--memory=512m --cpus=0.2` en el puerto 3000, contra una base temporal en el
+Postgres local (eliminada al terminar):
+
+- `TC-SEC-16`: sin `TRUST_PROXY` y con `1`, `single-service-smoke.mjs` da `OK` (exit 0); con `0` falla "otro
+  cliente no comparte el límite" y con `2` falla la entrada falsa (exit 1 en ambos, como se espera). Sin
+  reinicios ni OOM.
+- `TC-HEALTH-07`: `/` y `/api/health` 200, healthcheck `healthy`, usuario `node`, 143 MiB de 512; con SIGTERM los
+  logs muestran "Conexión a la base cerrada" y "cierre ordenado" y el contenedor sale con 0 en 0,5 s.
+- `TC-HEALTH-08`: al matar la API o la web (SIGKILL), el supervisor informa qué proceso terminó, detiene al otro
+  y el contenedor sale con 1 en menos de 1 s.
+
+En el primer intento Prisma dio P1001 contra `host.docker.internal` (también sin límites de CPU) mientras la IPv4
+directa respondía. No se volvió a reproducir: 32 de 32 `migrate deploy`/`status` conectaron, con la imagen nueva
+y con una de control sobre `node:20-bookworm-slim`, y el humo completo pasó. La causa no quedó determinada.
+
 ### 2026-11-23 · rama `fix/deploy-smoke-build` (`--skip-limit` y `npm ci --include=dev`)
 
 Entorno: Windows 11, Node 22.23.1, Postgres 16 en Docker (puerto 5433), Docker 29.9.3. Base reiniciada con

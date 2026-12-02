@@ -21,7 +21,7 @@ El detalle técnico de las suites automatizadas está en [`testing.md`](./testin
 
 ### 0.1 Requisitos
 
-Node 20 o 22, Docker (para Postgres) y `npm`. Todo lo demás se instala con `npm install`.
+Node 22, Docker (para Postgres) y `npm`. Todo lo demás se instala con `npm install`.
 
 ### 0.2 Levantar la plataforma (paso a paso)
 

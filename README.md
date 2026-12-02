@@ -92,7 +92,7 @@ reto-constancia/
 ## Setup local
 
 ### Requisitos
-- Node 22 (el proyecto admite 20 a 22; la CI usa 22)
+- Node 22 (el proyecto exige `>=22 <23`; la CI usa 22)
 - pnpm o npm
 - Docker (para Postgres local) o conexión a Supabase
 - Cuenta gratuita de Cloudinary
@@ -190,7 +190,7 @@ Pasos:
 ### Alternativas
 
 - **Render** (Web Service, root `backend`): mismos Build/Start que arriba; Postgres en Supabase (`Connection string`, Session pooler). Frontend en **Vercel** con `NEXT_PUBLIC_API_URL`.
-- **Docker** (imagen en `backend/Dockerfile`, Node 20 + npm):
+- **Docker** (imagen en `backend/Dockerfile`, Node 22 + npm):
   - Build desde la raíz del repo: `docker build -f backend/Dockerfile -t reto-constancia-api backend`
   - La imagen ejecuta `prisma migrate deploy` al arrancar; define `DATABASE_URL` y el resto de variables igual que en Seenode/Render.
 

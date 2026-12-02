@@ -13,7 +13,7 @@ npm install
 npx playwright install chromium      # descarga el navegador (~115 MB)
 ```
 
-Requisitos previos: Node 20 o 22, Postgres levantado (`docker compose up -d postgres`) y el
+Requisitos previos: Node 22, Postgres levantado (`docker compose up -d postgres`) y el
 seed aplicado (`cd backend && npm run prisma:seed`). Las pruebas entran con las credenciales
 del seed (`admin@reto.local` y `ana@reto.local`).
 
