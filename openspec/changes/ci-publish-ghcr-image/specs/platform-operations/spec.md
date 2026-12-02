@@ -50,11 +50,15 @@ digest identifies one image manifest. It SHALL carry the OCI labels `source` (re
 - **AND** the package has no `latest` tag
 
 ### Requirement: Published tags are never overwritten and the lookup fails closed
-Before building, the workflow SHALL look up the tag it would publish. Only an explicit "not found"
-answer SHALL allow building and pushing. When the tag exists and its `revision` label equals the
-commit being published, the run SHALL push nothing, report "already published" with the existing
-digest, tags and revision, and end successfully. When the `revision` differs, or the lookup fails for
-any other reason, the run MUST fail without pushing.
+Before building, the workflow SHALL look up every tag it would publish, and SHALL repeat the lookup
+right before pushing. Only a "not found" answer, as defined in the design, SHALL count as absent. When
+every tag exists with the commit's `revision` and one digest, the run SHALL push nothing, report
+"already published" with the existing digest, tags and revision, and end successfully. When some tags
+exist with the commit's `revision` and one digest and the others are absent, the run SHALL add the
+missing tags to that digest without rebuilding, scanning it first when a version tag is missing. When
+any tag exists with another `revision`, found tags have different digests, a tag changed state
+between the two lookups, or the lookup fails for any other reason, the run MUST fail without pushing.
+Runs of the same commit MUST NOT execute concurrently.
 
 #### Scenario: Re-running a published release
 - **GIVEN** `X.Y.Z` already published from the tag commit with digest `D`
@@ -66,6 +70,11 @@ any other reason, the run MUST fail without pushing.
 - **WHEN** the workflow is dispatched again on the same commit
 - **THEN** nothing is pushed and the summary reports the existing digest
 
+#### Scenario: Version tag pushed, commit tag missing
+- **GIVEN** `X.Y.Z` published with digest `D` and `revision` equal to the tag commit, and no `sha-<commit>`
+- **WHEN** the workflow runs again for the tag `vX.Y.Z`
+- **THEN** nothing is rebuilt, `sha-<commit>` is added pointing to `D` and `X.Y.Z` still resolves to `D`
+
 #### Scenario: Existing tag from another commit
 - **WHEN** the tag to publish exists with a `revision` different from the commit being published
 - **THEN** the run fails and nothing is pushed
@@ -75,8 +84,9 @@ any other reason, the run MUST fail without pushing.
 - **THEN** the run fails and nothing is pushed
 
 ### Requirement: Images are scanned before they are published, without the write credential
-The workflow SHALL scan the built image with a pinned scanner version before pushing it, in a job
-that has no registry write permission and no registry login. It MUST NOT push when the scan finds a
+The workflow SHALL scan the image with a pinned scanner version before pushing it, in a job that has
+no registry write permission, and SHALL push only bytes whose checksum and image ID match the scanned
+ones. It MUST NOT push when the scan finds a
 CRITICAL vulnerability with a fix available, unless the vulnerability is listed with a reason in the
 versioned ignore file. HIGH findings and unfixed CRITICAL findings SHALL be listed in the job summary
 without failing. A scan that cannot run (for example, the vulnerability database is unavailable) MUST

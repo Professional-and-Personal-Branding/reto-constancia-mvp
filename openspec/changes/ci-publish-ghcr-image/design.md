@@ -63,18 +63,36 @@ Image: `ghcr.io/<lowercased repository owner>/reto-constancia`. OCI labels:
 deployment change).
 
 ### D5 — Published tags are never overwritten; the lookup fails closed
-Before building, `prepare` looks up the tag it would publish (`X.Y.Z` on a tag push, `sha-<commit>`
-on a dispatch) with `docker buildx imagetools inspect`:
+Before building, `prepare` looks up **every** tag the run would publish (`X.Y.Z` and `sha-<commit>`
+on a tag push, `sha-<commit>` on a dispatch) with `docker buildx imagetools inspect`. Each tag is
+classified:
 
-- **Explicit "not found"** (manifest unknown) is the **only** result that allows building and pushing.
-- **Found:** the job reads the `revision` label of the existing image. If it equals the commit being
-  published, nothing is built or pushed; the summary says "already published" with the digest, the
-  existing tags and the revision (no size or scan: there is no local image) and the run ends
-  successfully. If it differs, the run **fails**: the tag or the registry no longer matches Git.
-- **Any other error** (authentication, network, rate limit, 5xx, unparsable output) **fails** the run.
+- **Not found:** only `manifest unknown` or `name unknown`. A `denied`/`unauthorized` answer counts as
+  not found **only** when the GitHub Packages REST listing of the organization's container packages
+  (read with the same token) does not include `reto-constancia`, which is the expected answer before
+  the first publication [S: GHCR's exact answer for a missing package is recorded as evidence by task
+  4.1]. This cannot lead to an overwrite: a token that cannot read the package cannot push to it, so
+  the push itself would be denied.
+- **Found:** the job reads its digest and `revision` label.
+- **Any other result** (network, rate limit, 5xx, unparsable output, `denied` while the package is
+  listed) **fails** the run.
 
-So a dispatch never re-publishes an existing `sha-<commit>` (it reports it), and a release version is
-never moved. A broken release image is fixed with a new patch version.
+Then:
+
+| Lookup result | Action |
+|---|---|
+| Every tag not found | build, scan and push (D6, D7) |
+| Every tag found, same `revision` as the commit and the same digest | nothing built or pushed; summary "already published" (digest, tags, revision; no size or scan: no local image); success |
+| Some tags found (same `revision`, one digest), the rest not found | **complete**: no rebuild; the missing tags are added to the existing digest (`imagetools create`) in `push`. When `X.Y.Z` is among the missing tags, `build-scan` first pulls that digest (`packages: read`) and scans it with the same gate. Covers "`X.Y.Z` pushed but `sha-` failed" and "the commit was already dispatched" |
+| Any tag found with another `revision`, or found tags with different digests | **fail**: the registry no longer matches Git |
+
+So a dispatch never re-publishes an existing `sha-<commit>`, and a release version is never moved. A
+promoted digest keeps the labels of its original build (`version` may read `sha-<commit>`);
+`revision` is the identity. A broken release image is fixed with a new patch version.
+
+**Race between runs of one commit:** the concurrency group is per commit (D11), so a dispatch and a
+tag run on the same commit never overlap; in addition, `push` repeats the lookup right before writing
+and fails if any tag changed state since `prepare` (a re-run then resolves it through the table).
 
 ### D6 — Scan before push, block CRITICAL with a fix; pinned scanner
 The image is scanned before any push. Fail on `CRITICAL` with `ignore-unfixed: true`; list `HIGH` and
@@ -88,11 +106,16 @@ Workflow-level `permissions: {}`. Jobs:
 
 1. `prepare` (`contents: read`, `packages: read`): guards (D2) and registry lookup (D5); outputs
    whether to build, the tags and the labels.
-2. `build-scan` (`contents: read` only, runs only when `prepare` says so): builds with `load: true`,
-   scans, then `docker save` and uploads the image as a workflow artifact with 1-day retention. No
-   registry login in this job.
-3. `push` (`contents: read`, `packages: write`): downloads and loads the image, logs in to GHCR with
-   `GITHUB_TOKEN`, pushes the tags, writes the summary and the `digest` output.
+2. `build-scan` (`contents: read`; `packages: read` only for the completion case of D5; runs only
+   when `prepare` says so): builds with `load: true`, then **first** `docker save` to a tar and
+   records its SHA-256 and the image ID, **then** scans that tar (`trivy image --input`), so the
+   scanned bytes are the uploaded bytes; uploads the tar as a workflow artifact with 1-day retention
+   and outputs the SHA-256 and image ID. No registry write permission in this job.
+3. `push` (`contents: read`, `packages: write`): downloads the tar, **fails if its SHA-256 or the
+   loaded image ID differ** from `build-scan`'s outputs, repeats the lookup (D5), logs in to GHCR
+   with `GITHUB_TOKEN`, pushes or completes the tags, writes the summary and the `digest` output.
+   Re-running `push` after the artifact expired (1 day) fails; the runbook says to re-run the whole
+   workflow instead (new build, new scan, new digest, valid while no tag of the run was pushed).
 
 No PAT and no new secret. First-party actions follow `ci.yml` (`actions/checkout@v7`,
 `actions/upload-artifact@v7` and the matching `actions/download-artifact`). Third-party actions
@@ -119,8 +142,9 @@ version tag, including verification images from throwaway branches) are deleted 
 days; the runbook documents the steps. No automated pruning.
 
 ### D11 — Isolation from the required CI
-Separate file and triggers, own `concurrency` group `publish-image-${{ github.ref }}` with
-`cancel-in-progress: false`, `timeout-minutes` on every job, fixed `runs-on: ubuntu-24.04`, not a
+Separate file and triggers, own `concurrency` group **per commit** `publish-image-${{ github.sha }}`
+with `cancel-in-progress: false` (a tag run and a dispatch of the same commit queue instead of
+racing; D5), `timeout-minutes` on every job, fixed `runs-on: ubuntu-24.04`, not a
 required check, never on PRs. `ci.yml` is not modified.
 
 ### D12 — Failed scan on a release tag
@@ -128,8 +152,9 @@ If `build-scan` fails on `vX.Y.Z`, no image exists for that version. The Git tag
 deleted. The release stays valid for the Git-based deployment (which does not use the image). The fix
 ships as `X.Y.(Z+1)`: a base or dependency bump, or a justified `.trivyignore` entry reviewed in that
 release PR. If the failure was infrastructure (for example, the vulnerability database), the run is
-re-run as is. To make a first failure unlikely, the Node 22 base change (P5) is released **before**
-the first tag that carries this workflow.
+re-run as is. To make a first failure unlikely, the separate Node 22 base change (P5) ships **in the
+same release or before** the first tag that carries this workflow, and in any case before the first
+deployment by image.
 
 ## Verification and archive
 
@@ -145,7 +170,8 @@ The workflow cannot run before a release brings it to `main`. Therefore:
 - **After the tag:** the tag run is the first verification; dispatch runs (now possible from `main`)
   and throwaway branches cover the negative cases. Evidence goes into the QA catalog (`TC-HEALTH-09`,
   `TC-SEC-17`, created then with real run links) and the runbook registry through **one `docs:` PR to
-  `develop`** ("post-release verification of ci-publish-ghcr-image"), which also ticks section 4 in
+  `develop`** ("post-release verification of ci-publish-ghcr-image"), opened **after the release's
+  back-merge to `develop`** (so the archived change is already there), which also ticks section 4 in
   the archived `tasks.md`. A finding that needs a workflow fix becomes a `fix/*` PR and a patch
   release.
 
@@ -153,17 +179,22 @@ The workflow cannot run before a release brings it to `main`. Therefore:
 
 - **Guards protect against mistakes, not against a writer** (accepted): anyone with write access can
   push a `v*` tag on a commit in `main`, dispatch the workflow, or change the workflow in a branch and
-  dispatch it there (dispatch images carry only `sha-*`). Release tags are limited to commits in
-  `main`, whose content went through the owner's merge. The owner can add a tag ruleset restricting
-  `v*` tags to admins (P8).
+  dispatch it there, and a tag pushed on a commit that carries a modified workflow runs that modified
+  file, guards included, so the guards cannot vouch for it. Only the unmodified workflow limits
+  release tags to commits in `main`. The owner can add a tag ruleset restricting `v*` tags to admins
+  (P8).
 - **Base image `node:20-bookworm-slim`** is out of support since April 2026 and not pinned by digest:
   two builds of one commit can differ and the scan may fail. Mitigation: the digest is the identity
-  (D8), D12, and the Node 22 change before the first published tag (P5).
+  (D8), D12, and the Node 22 change in the same release or before (P5).
 - **Rebuild instead of promote**: the release image is built at the tag. Accepted: the release PR
   passed the 3 jobs on the same tree, and the recorded digest is the one deployed.
 - **Third-party actions**: pinned by SHA, scanner without write credential (D7), Trivy binary pinned.
 - **Artifact hop** (`docker save` → upload → load): a few extra minutes and 1-day artifact storage in
-  exchange for keeping `packages: write` out of the scanning job.
+  exchange for keeping `packages: write` out of the scanning job. In a **public** repository, workflow
+  artifacts can be downloaded by any signed-in GitHub user, so the image tar is effectively public for
+  up to one day even though the package is private (accepted: it holds only what the public source
+  already contains, like the window of D9). Integrity between jobs is checked by SHA-256 and image ID
+  (D7).
 - **Size ~540 MB** vs. 750 MB of disk on Seenode Basic: warned at ≥ 700 MB (D8).
 
 ## Migration Plan
@@ -179,8 +210,8 @@ disable the workflow; published versions stay in GHCR and can be deleted by hand
 - **P2 — Package visibility. RESOLVED:** private (D9).
 - **P3 — Scan threshold. RESOLVED:** block CRITICAL with a fix; HIGH listed (D6).
 - **P4 — Retention. RESOLVED:** releases forever; dispatch images deleted by hand after 30 days (D10).
-- **P5 — Base image. RESOLVED:** Node 22 (and digest pin) in a separate change, released before the
-  first tag that carries this workflow (D12).
+- **P5 — Base image. RESOLVED:** Node 22 (and digest pin) in a separate change, in the same release
+  or before the first tag that carries this workflow, and before the first deployment by image (D12).
 - **P6 — Strategy document. RESOLVED:** versioned in its own `docs:` PR.
 - **P7 — Runner. RESOLVED:** fixed `ubuntu-24.04` (D11).
 - **P8 [NO BLOQUEANTE] — Tag ruleset.** A repository ruleset restricting creation, update and deletion
