@@ -1,36 +1,43 @@
-## 0. Approval
+## 0. Approval and prerequisites
 
-- [ ] 0.1 The owner approves these artifacts (proposal, design D1–D11 and the defaults of Open Questions P1–P7); no workflow before that
+- [ ] 0.1 The owner approves these artifacts (proposal, design D1–D12; P1–P7 resolved, P8–P9 defaults); no workflow before that
 - [ ] 0.2 Branch `chore/ci-publish-ghcr-image` from `develop`
+- [ ] 0.3 The separate Node 22 base-image change (P5) is merged and released **before** the first release tag that carries this workflow (D12)
 
 ## 1. Workflow
 
-- [ ] 1.1 Resolve the full commit SHAs of the pinned versions of `docker/setup-buildx-action`, `docker/login-action`, `docker/metadata-action`, `docker/build-push-action` and `aquasecurity/trivy-action`, from each project's official repository (D7)
-- [ ] 1.2 `.github/workflows/publish-image.yml`: triggers `push.tags: ['v*.*.*']` and `workflow_dispatch`; `permissions: {}`; job permissions `contents: read`, `packages: write`; `runs-on: ubuntu-24.04`; `timeout-minutes: 30`; concurrency `publish-image-${{ github.ref }}` without cancel (D1, D7, D11)
-- [ ] 1.3 Guards on a tag: `vX.Y.Z` format, equal to `backend/package.json` version, ancestor of `origin/main` (checkout `fetch-depth: 0`, `persist-credentials: false`); tag and ref passed through `env`, never interpolated into scripts (D2, D7)
-- [ ] 1.4 Immutability check: if `X.Y.Z` exists in GHCR, write its digest to the summary and end successfully without building (D5)
-- [ ] 1.5 Build `Dockerfile.single-service` for `linux/amd64`, `load: true`, `provenance: false`, `sbom: false`, no GHA cache; tags and OCI labels from `docker/metadata-action` (version, `sha-<40 chars>`, no `latest`) (D3, D4)
-- [ ] 1.6 Trivy scan of the local image: fail on fixable CRITICAL, HIGH and unfixed CRITICAL to the summary, database failure fails the job; `.trivyignore` only if a justified exception is needed (D6)
-- [ ] 1.7 Push, then summary (reference by digest, tags, commit, uncompressed size, scan result, warning at ≥ 700 MB) and `digest` job output (D8)
+- [ ] 1.1 Resolve the full commit SHAs of the pinned versions of `docker/setup-buildx-action`, `docker/login-action`, `docker/metadata-action`, `docker/build-push-action` and `aquasecurity/trivy-action`, and a Trivy binary version, from each project's official repository (D6, D7)
+- [ ] 1.2 `.github/workflows/publish-image.yml`: triggers `push.tags: ['v*.*.*']` and `workflow_dispatch`; `permissions: {}`; `runs-on: ubuntu-24.04` and `timeout-minutes` on every job; concurrency `publish-image-${{ github.ref }}` without cancel (D1, D11)
+- [ ] 1.3 Job `prepare` (`contents: read`, `packages: read`): guards and tags per event (tag: format, version, ancestor of `origin/main`; dispatch on a branch: `sha-*` only; dispatch on a tag: fail); `metadata-action` with `flavor: latest=false`; checkout `fetch-depth: 0`, `persist-credentials: false`; tag and ref through `env` (D2, D4, D7)
+- [ ] 1.4 Registry lookup in `prepare`: only an explicit "not found" continues; found with the same `revision` → summary "already published" (digest, tags, revision) and no build; found with a different `revision` or any other lookup error → fail (D5)
+- [ ] 1.5 Job `build-scan` (`contents: read` only, no registry login): build `Dockerfile.single-service` for `linux/amd64`, `load: true`, `provenance: false`, `sbom: false`, no GHA cache; Trivy with pinned binary, fail on fixable CRITICAL, HIGH and unfixed CRITICAL to the summary, database failure fails; `docker save` and upload as a 1-day artifact (D3, D6, D7)
+- [ ] 1.6 Job `push` (`contents: read`, `packages: write`): download and load, login with `GITHUB_TOKEN`, push, summary (reference by digest, tags, commit, uncompressed size, scan result, warning at ≥ the `env` threshold of 700 MB) and `digest` output (D7, D8)
+- [ ] 1.7 `.trivyignore` only if a justified exception is needed (CVE, reason, review date)
 
-## 2. Verification (on GitHub, after merge to `develop`)
+## 2. Pre-release review (in the workflow PR)
 
-- [ ] 2.1 The workflow's PR shows only the 3 required jobs; the publication workflow does not run on it
-- [ ] 2.2 `workflow_dispatch` from `develop`: publishes only `sha-<commit>`; `docker buildx imagetools inspect` shows one `linux/amd64` manifest and the labels; record the digest
-- [ ] 2.3 Set the package visibility to Private, grant the repository `Write` (Actions access), and confirm an anonymous `docker pull` is denied (D9)
-- [ ] 2.4 Re-run the dispatch: `sha-<commit>` may be re-pushed, no version tag appears
-- [ ] 2.5 At the first release tag (1.16.0): tags `1.16.0` and `sha-<commit>`; re-running the run pushes nothing and reports the same digest; pulling `@sha256:<digest>` works and `revision` equals the tag commit
-- [ ] 2.6 Negative guards, on a throwaway tag that is deleted afterwards: a tag different from the package version fails before building (record the run link)
+- [ ] 2.1 The PR shows only the 3 required jobs; the publication workflow does not run on it
+- [ ] 2.2 Static review against D1–D12: triggers, per-job permissions, no registry login in `build-scan`, SHA pins, Trivy binary pin, `latest=false`, lookup fails closed, guard per event
 
-## 3. Docs and QA
+## 3. Docs
 
-- [ ] 3.1 `docs/runbook-despliegue.md`: §8 records the image digest per release; §4 adds "image path: redeploy the previous release's digest" (migrations rule unchanged); dispatch-image manual cleanup after 30 days (D10)
-- [ ] 3.2 `docs/gitflow.md` (release section): pushing `vX.Y.Z` publishes the image; a broken image is fixed with a new patch version, never by re-tagging
-- [ ] 3.3 `docs/qa/catalog.mjs`: `TC-HEALTH-09` "La release publica una imagen amd64 privada e inmutable en GHCR" (pre: release tag pushed; steps: inspect manifest and labels, re-run the run, pull by digest, anonymous pull; expected: one amd64 manifest, `revision` = tag commit, same digest after the re-run, anonymous pull denied) and `TC-SEC-17` "Ningún PR publica imágenes y la publicación usa permisos mínimos" (steps: open a PR, review the workflow permissions and action pins, check that the scan step runs before the push step and fails on fixable CRITICAL (evidence from the first run that trips it, or from a dispatch on a throwaway branch whose Dockerfile pins an old vulnerable base, deleted afterwards); expected: no run on the PR, only `contents: read` + `packages: write`, SHA pins, nothing pushed when the scan fails); both `manual` with the run links as evidence
-- [ ] 3.4 `node scripts/validate-test-cases.mjs` ("Pruebas sin caso: 0") and `npx --yes @fission-ai/openspec@1.14.0 validate --all --strict`
-- [ ] 3.5 `CHANGELOG.md` entry in the next release section (new workflow, no migration, no application variable)
+- [ ] 3.1 `docs/runbook-despliegue.md`: §8 records the image digest per release; §4 adds "image path: redeploy the previous release's digest" (migrations rule unchanged); procedure for a failed scan on a tag (D12); manual deletion of dispatch images after 30 days (D10)
+- [ ] 3.2 `docs/gitflow.md`: **create** a "Releases" section (it does not exist): order of steps per `CLAUDE.md`, pushing `vX.Y.Z` publishes the image, a broken image is fixed with a new patch version, never by moving the tag
+- [ ] 3.3 `CHANGELOG.md` entry in the next release section (new workflow, no migration, no application variable)
+- [ ] 3.4 `npx --yes @fission-ai/openspec@1.14.0 validate --all --strict`; PR to `develop` with the 3 required jobs green; the owner merges
+- [ ] 3.5 At the release: archive with `openspec archive ci-publish-ghcr-image -y` in `release/X.Y.Z`, leaving section 4 unchecked (see design "Verification and archive")
 
-## 4. Close
+## 4. Post-release verification (after the tag; tracked here in the archived change, closed by one `docs:` PR to `develop`)
 
-- [ ] 4.1 PR to `develop` with the 3 required jobs green; the owner merges
-- [ ] 4.2 Archive at the release that includes it (`openspec archive ci-publish-ghcr-image -y`)
+- [ ] 4.1 Tag run: tags `X.Y.Z` and `sha-<commit>` only (no `latest`); `docker buildx imagetools inspect` shows one `linux/amd64` manifest and the labels; `revision` equals the tag commit; record the digest in runbook §8
+- [ ] 4.2 Package set to Private with repository `Write` access; an anonymous `docker pull` is denied (D9)
+- [ ] 4.3 Re-run the tag run: nothing pushed, summary "already published" with the same digest; pulling `@sha256:<digest>` works
+- [ ] 4.4 Dispatch from `main`: publishes only `sha-<commit>`, or reports it as already published when the tag run already pushed that commit; a second dispatch on the same commit pushes nothing
+- [ ] 4.5 Dispatch on a tag ref fails before building
+- [ ] 4.6 Tag outside `main`: on a throwaway branch from `develop` (which contains the workflow), a commit setting `backend/package.json` to `0.0.1` and the tag `v0.0.1` on it; the run fails on the ancestor guard before building
+- [ ] 4.7 Tag different from the version: on the same throwaway branch, the tag `v0.0.2`; the run fails on the version guard before building; delete both tags and the branch afterwards (an admin does it if the P8 ruleset exists)
+- [ ] 4.8 Size warning: dispatch on a throwaway branch with the size threshold `env` lowered to 100 MB; the summary shows the warning and the run succeeds; delete the resulting `sha-*` version
+- [ ] 4.9 Database failure: dispatch on a throwaway branch with an invalid Trivy database repository; `build-scan` fails and nothing is pushed
+- [ ] 4.10 Scan gate: on the first run that trips it, or a dispatch on a throwaway branch whose Dockerfile uses an old vulnerable base, `build-scan` fails and nothing is pushed
+- [ ] 4.11 `docs/qa/catalog.mjs`: `TC-HEALTH-09` "La release publica una imagen amd64 privada e inmutable en GHCR" (4.1–4.4) and `TC-SEC-17` "Ningún PR publica imágenes y la publicación falla cerrada" (2.1, 4.5–4.10), both `manual` with run links as evidence; `node scripts/validate-test-cases.mjs` ("Pruebas sin caso: 0")
+- [ ] 4.12 The `docs:` PR ticks this section in the archived `tasks.md` and deletes the throwaway `sha-*` versions

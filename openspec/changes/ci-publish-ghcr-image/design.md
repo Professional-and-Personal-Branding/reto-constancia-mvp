@@ -7,12 +7,17 @@
   `node:20-bookworm-slim` (unpinned tag), runs `npm run build` as `USER node`, has a `HEALTHCHECK`
   on `/api/health` and starts `scripts/start-prod.mjs`. It needs no build arguments and contains no
   secrets (runtime variables come from the platform). About 540 MB uncompressed.
-- Releases follow `docs/gitflow.md` and `CLAUDE.md`: `release/X.Y.Z` → PR to `main` (3 green checks,
-  the owner merges) → annotated tag `vX.Y.Z` on the merge commit of `main` → back-merge.
+- Releases follow `docs/gitflow.md` and `CLAUDE.md`: `release/X.Y.Z` (changes archived there) → PR to
+  `main` (3 green checks, the owner merges) → annotated tag `vX.Y.Z` on the merge commit of `main` →
+  back-merge. There are 19 `v*` tags today.
+- GitHub runs a tag-push workflow from the file **in the tagged commit**, but offers
+  `workflow_dispatch` only for workflows present on the **default branch** (`main`). Until a release
+  carries the new workflow to `main`, it cannot be dispatched, and before the first tag that contains
+  it, it never runs.
 - The repository is **public** (organization `Professional-and-Personal-Branding`), so standard
   GitHub-hosted runners do not consume Actions minutes [S: GitHub's current policy].
-- Annex C.6 sketched this change (publish by SHA, record the digest, scan, private package, never
-  from a PR). The owner approved writing the spec first.
+- Annex C.6 of `docs/despliegue/ESTRATEGIA-MULTI-APP-2026-11-26.md` sketched this change. The owner
+  approved writing the spec first and accepted the recommended defaults of P1–P7 (see Open Questions).
 
 ## Goals / Non-Goals
 
@@ -24,144 +29,164 @@ by version, by commit and by digest, so a later deployment change can deploy and
 ## Decisions
 
 ### D1 — Triggers: release tag and manual dispatch; never PRs or branch pushes
-`on: push: tags: ['v*.*.*']` and `on: workflow_dispatch`. No `pull_request`, no `push` to
-branches. Rationale: what reaches production is a release (runbook §2), the release PR already passed
-the 3 required jobs, and building on every merge to `develop` would fill the registry with images
-nobody deploys (and churn storage, D10). `workflow_dispatch` covers pre-release verification (for
-example, testing the image path in Seenode's phase 1 from `develop` or a `release/*` branch) and
-re-publishing after a fixed infrastructure failure.
-Alternative kept as P1: also publish on every push to `develop` (Annex C.3 "build once, promote").
+`on: push: tags: ['v*.*.*']` and `on: workflow_dispatch`. No `pull_request`, no `push` to branches.
+What reaches production is a release (runbook §2), the release PR already passed the 3 required jobs,
+and building on every merge to `develop` would fill the registry with images nobody deploys.
+`workflow_dispatch` (usable once the workflow is on `main`) covers verification images and
+re-running after an infrastructure failure. No temporary trigger and no direct PR to `main` is used to
+test the workflow before its first release (see "Verification and archive").
 
-### D2 — Guards before any build on a tag
-The job fails without building or pushing when: the tag does not match `^v\d+\.\d+\.\d+$`; it differs
-from `v` + `version` in `backend/package.json` (the three `package.json` share the version per the
-release procedure); or its commit is not an ancestor of `origin/main` (checkout with full history for
-the check). A dispatch run skips the version check, publishes only `sha-<commit>` and records the ref
-it ran on. Rationale: a tag pushed from a feature branch, or a typo, must not produce a "release"
-image.
+### D2 — Guards, tags and identity per event
+The `prepare` job computes everything from `github.event_name` and `github.ref`:
+
+| Event | Ref | Guards | Tags pushed |
+|---|---|---|---|
+| `push` (tag) | `refs/tags/vX.Y.Z` | in this order: tag matches `^v\d+\.\d+\.\d+$`; equals `v` + `version` of `backend/package.json`; commit is an ancestor of `origin/main` (checkout with full history) | `X.Y.Z`, `sha-<40-char commit>` |
+| `workflow_dispatch` | `refs/heads/<branch>` | no version or ancestry guard (verification images may come from any branch, including throwaway ones; P9) | `sha-<40-char commit>` only |
+| `workflow_dispatch` | `refs/tags/*` | **fails** before building: a tag is published only by its own push | none |
+
+Any failed guard ends the run before building, with nothing pushed. `docker/metadata-action` runs with
+`flavor: latest=false` and explicit tag rules per event, so `latest` is never produced.
 
 ### D3 — `linux/amd64` only, single manifest, no layer cache
 `platforms: linux/amd64` on an `ubuntu-24.04` GitHub-hosted runner (native amd64, no QEMU).
 `provenance: false` and `sbom: false`: by default buildx wraps the image in an index with an
-attestation manifest (`unknown/unknown`), which some pullers mishandle and which makes "the digest"
-ambiguous. With both off, the pushed digest is the image manifest digest that a platform pulls.
-No `cache-from/cache-to: type=gha`: the GitHub Actions cache is shared with the npm caches of
-`ci.yml` (10 GB per repository) and a ~540 MB image cache could evict them; builds are per release,
-so the cache saves little.
+attestation manifest (`unknown/unknown`), which makes "the digest" ambiguous. With both off, the
+pushed digest is the image manifest digest that a platform pulls. No `type=gha` cache: the Actions
+cache is shared with the npm caches of `ci.yml` (10 GB per repository) and builds are per release.
 
-### D4 — Name, tags and labels; no `latest`
-Image: `ghcr.io/<lowercased repository owner>/reto-constancia`. Tags on a release: `X.Y.Z` (without
-`v`, semver convention of `docker/metadata-action`) and `sha-<40-char commit>`; on a dispatch: only
-`sha-<40-char commit>`. OCI labels: `org.opencontainers.image.source` (the repository URL, which also
-links the package to the repository), `revision` (commit), `version` (`X.Y.Z` or the ref on dispatch),
-`created`, `title`. **No `latest`**: Annex B.5 forbids deploying `latest`, and Annex C.3 moves it only
-after a health check, which belongs to the deployment change.
+### D4 — Name and labels; no `latest`
+Image: `ghcr.io/<lowercased repository owner>/reto-constancia`. OCI labels:
+`org.opencontainers.image.source` (repository URL, which links the package to the repository),
+`revision` (commit), `version` (`X.Y.Z`, or `sha-<commit>` on a dispatch), `created`, `title`.
+**No `latest`** (Annex B.5 forbids deploying it; moving it after a health check belongs to the
+deployment change).
 
-### D5 — Release tags are immutable
-GHCR has no native tag immutability [S]. Before pushing a release, the job looks up `X.Y.Z` in the
-registry (`docker buildx imagetools inspect`): if it exists, the job **does not push**, writes the
-existing digest to the summary and ends successfully (so re-running a finished run is harmless). A
-`sha-<commit>` tag may be re-pushed only by a dispatch; that never moves `X.Y.Z`.
-Consequence: a broken release image is fixed with a new patch version, never by re-tagging.
+### D5 — Published tags are never overwritten; the lookup fails closed
+Before building, `prepare` looks up the tag it would publish (`X.Y.Z` on a tag push, `sha-<commit>`
+on a dispatch) with `docker buildx imagetools inspect`:
 
-### D6 — Scan before push, block CRITICAL with a fix
-Build with `load: true` into the runner's Docker, scan the local image with Trivy (OS packages and
-`node_modules`), then push the same image. Fail on `CRITICAL` with `ignore-unfixed: true`; list
-`HIGH` (and unfixed `CRITICAL`) in the job summary without failing. Rationale: scanning after push
-(Annex C.2 sketch) would leave a vulnerable release in the registry. Exceptions go in a versioned
-`.trivyignore` with the CVE, the reason and a review date, reviewed in the release PR; the vulnerability
-database download failing fails the job (no silent pass).
-Threshold matches Annex C.4 (CRITICAL); Annex B.5's stricter "HIGH and CRITICAL" is P3.
+- **Explicit "not found"** (manifest unknown) is the **only** result that allows building and pushing.
+- **Found:** the job reads the `revision` label of the existing image. If it equals the commit being
+  published, nothing is built or pushed; the summary says "already published" with the digest, the
+  existing tags and the revision (no size or scan: there is no local image) and the run ends
+  successfully. If it differs, the run **fails**: the tag or the registry no longer matches Git.
+- **Any other error** (authentication, network, rate limit, 5xx, unparsable output) **fails** the run.
 
-### D7 — Minimal permissions and pinned actions
-Workflow-level `permissions: {}`; the job declares `contents: read` and `packages: write` only (no
-`id-token`, no `contents: write`). Registry login with `GITHUB_TOKEN` (ephemeral; no PAT, no new
-secret). First-party actions follow `ci.yml` (`actions/checkout@v7`). Third-party actions
-(`docker/*`, `aquasecurity/trivy-action`) are pinned by **full commit SHA** with the version in a
-comment, per supply-chain practice (Annex B.5; trivy-action's own tags are not trusted as immutable).
-`persist-credentials: false` on checkout. No `${{ github.event.* }}` value is interpolated into shell
-scripts (tag and ref are passed through `env`).
+So a dispatch never re-publishes an existing `sha-<commit>` (it reports it), and a release version is
+never moved. A broken release image is fixed with a new patch version.
+
+### D6 — Scan before push, block CRITICAL with a fix; pinned scanner
+The image is scanned before any push. Fail on `CRITICAL` with `ignore-unfixed: true`; list `HIGH` and
+unfixed `CRITICAL` in the summary without failing. The Trivy **binary** version is pinned explicitly
+(the action's `version` input), not only the action. A vulnerability database that cannot be
+downloaded fails the job (no silent pass). Exceptions go in a versioned `.trivyignore` with the CVE,
+the reason and a review date, reviewed in the release PR.
+
+### D7 — Three jobs; the write credential never meets the scanner
+Workflow-level `permissions: {}`. Jobs:
+
+1. `prepare` (`contents: read`, `packages: read`): guards (D2) and registry lookup (D5); outputs
+   whether to build, the tags and the labels.
+2. `build-scan` (`contents: read` only, runs only when `prepare` says so): builds with `load: true`,
+   scans, then `docker save` and uploads the image as a workflow artifact with 1-day retention. No
+   registry login in this job.
+3. `push` (`contents: read`, `packages: write`): downloads and loads the image, logs in to GHCR with
+   `GITHUB_TOKEN`, pushes the tags, writes the summary and the `digest` output.
+
+No PAT and no new secret. First-party actions follow `ci.yml` (`actions/checkout@v7`,
+`actions/upload-artifact@v7` and the matching `actions/download-artifact`). Third-party actions
+(`docker/*`, `aquasecurity/trivy-action`) are pinned by full commit SHA with the version in a comment.
+`persist-credentials: false` on checkout; tag and ref reach scripts through `env`, never interpolated.
 
 ### D8 — Digest record and rollback contract
-The job summary lists `ghcr.io/…/reto-constancia@sha256:<digest>`, the tags, the commit, the
-uncompressed size and the scan result; the digest is also a job output for a future deployment
-workflow. When the uncompressed size is 700 MB or more the job emits a non-failing warning (Seenode
-Basic disk is 750 MB, Annex C.7). The runbook's registry (§8) records the deployed digest per release,
-and §4 gains: "image path: redeploy the previous release's `@sha256:` digest" (the data rule of §4
-and §5.1 is unchanged: migrations only move forward). Rollback is therefore by digest, never by a
-mutable tag.
+The `push` summary lists `ghcr.io/…/reto-constancia@sha256:<digest>`, the tags, the commit, the
+uncompressed size and the scan result; the digest is also a job output. At 700 MB or more
+(uncompressed) the job emits a non-failing warning (Seenode Basic disk is 750 MB); the threshold is a
+workflow-level `env` value so a throwaway branch can lower it to verify the warning. The runbook's
+registry (§8) records the deployed digest per release, and §4 gains "image path: redeploy the previous
+release's `@sha256:` digest" (data rule unchanged: migrations only move forward).
 
 ### D9 — Private package
-The package is private (owner's instruction). The first publication creates it; a task sets and
-verifies visibility "Private" and that the repository has `Write` on it (Actions access), because
-GHCR's default for a package created from a public repository is not verified [S]. Pulling it later
-needs a read credential (classic PAT `read:packages`, account-wide; Annex B.2/B.7): that is the
-deployment change's problem. See P2.
+The package is private (owner's decision). The first publication creates it; a post-release step sets
+and verifies "Private" and the repository's `Write` access. Until then its visibility follows GHCR's
+default for a package from a public repository [S]; the image holds only what the public source
+already contains, so that window is accepted.
 
-### D10 — No automatic cleanup in this change
-Release versions (`X.Y.Z`) are kept indefinitely: they are the rollback targets. Dispatch-only
-versions (`sha-*` without a release tag) may be deleted by hand after 30 days; the runbook documents
-the steps. With one image per release (about 16 releases so far) storage grows slowly; GHCR storage
-billing for private packages is not verified [S]. Automated pruning (scheduled job) is P4.
+### D10 — Retention
+Release versions are kept indefinitely (rollback targets). Dispatch-only versions (`sha-*` without a
+version tag, including verification images from throwaway branches) are deleted by hand after 30
+days; the runbook documents the steps. No automated pruning.
 
 ### D11 — Isolation from the required CI
-Separate file, separate triggers (no overlap with `ci.yml`), own `concurrency` group
-`publish-image-${{ github.ref }}` with `cancel-in-progress: false` (a publication is never cancelled
-half-way), `timeout-minutes: 30`, fixed `runs-on: ubuntu-24.04`. It is **not** added to the branch
-protection's required checks, and it never runs on PRs, so it cannot block or slow a PR. The only
-overlap is in time: the tag push happens right after the release merge, while `ci.yml` runs on
-`main`; both use GitHub-hosted runners in parallel.
+Separate file and triggers, own `concurrency` group `publish-image-${{ github.ref }}` with
+`cancel-in-progress: false`, `timeout-minutes` on every job, fixed `runs-on: ubuntu-24.04`, not a
+required check, never on PRs. `ci.yml` is not modified.
+
+### D12 — Failed scan on a release tag
+If `build-scan` fails on `vX.Y.Z`, no image exists for that version. The Git tag is **not** moved or
+deleted. The release stays valid for the Git-based deployment (which does not use the image). The fix
+ships as `X.Y.(Z+1)`: a base or dependency bump, or a justified `.trivyignore` entry reviewed in that
+release PR. If the failure was infrastructure (for example, the vulnerability database), the run is
+re-run as is. To make a first failure unlikely, the Node 22 base change (P5) is released **before**
+the first tag that carries this workflow.
+
+## Verification and archive
+
+The workflow cannot run before a release brings it to `main`. Therefore:
+
+- **Before the release (workflow PR to `develop`):** static review only — triggers, permissions per
+  job, SHA pins, Trivy binary pin, job order (scan in a job without registry write), `flavor:
+  latest=false`, guards and lookup logic. The 3 required jobs green; the publication workflow absent
+  from the PR's checks.
+- **At the release (`release/X.Y.Z`):** the change is archived with `openspec archive` as usual, with
+  tasks 0–3 done and section 4 ("post-release verification") intentionally unchecked; archiving does
+  not wait for the tag. The archived `tasks.md` keeps section 4 as the checklist of record.
+- **After the tag:** the tag run is the first verification; dispatch runs (now possible from `main`)
+  and throwaway branches cover the negative cases. Evidence goes into the QA catalog (`TC-HEALTH-09`,
+  `TC-SEC-17`, created then with real run links) and the runbook registry through **one `docs:` PR to
+  `develop`** ("post-release verification of ci-publish-ghcr-image"), which also ticks section 4 in
+  the archived `tasks.md`. A finding that needs a workflow fix becomes a `fix/*` PR and a patch
+  release.
 
 ## Risks / Trade-offs
 
-- **Base image `node:20-bookworm-slim`**: Node 20 reached end of life in April 2026, and the tag is
-  not pinned by digest, so two builds of the same commit can differ and the first scan may fail on a
-  CRITICAL. Mitigation: the digest (not the commit) is the identity (D8); a scan failure blocks only
-  publication, never a PR; a separate change bumps the base to Node 22 (as `ci.yml` uses) and pins it
-  by digest (P5).
-- **Rebuild instead of promote**: the release image is built at the tag, not promoted from an image
-  already tested elsewhere. Accepted: the release PR passed the 3 jobs on the same tree, and the
-  digest built at the tag is the one recorded and deployed.
-- **Third-party actions** can be compromised: pinned by SHA (D7), minimal token scope, no secrets
-  beyond `GITHUB_TOKEN`.
-- **Size ~540 MB** vs. 750 MB of disk on Seenode Basic: reported every publication (D8); the
-  multi-stage change addresses it before wave 1b.
-- **Private package + public repository**: anyone can rebuild the image from the public source, so
-  privacy protects little and adds a read credential later (P2).
+- **Guards protect against mistakes, not against a writer** (accepted): anyone with write access can
+  push a `v*` tag on a commit in `main`, dispatch the workflow, or change the workflow in a branch and
+  dispatch it there (dispatch images carry only `sha-*`). Release tags are limited to commits in
+  `main`, whose content went through the owner's merge. The owner can add a tag ruleset restricting
+  `v*` tags to admins (P8).
+- **Base image `node:20-bookworm-slim`** is out of support since April 2026 and not pinned by digest:
+  two builds of one commit can differ and the scan may fail. Mitigation: the digest is the identity
+  (D8), D12, and the Node 22 change before the first published tag (P5).
+- **Rebuild instead of promote**: the release image is built at the tag. Accepted: the release PR
+  passed the 3 jobs on the same tree, and the recorded digest is the one deployed.
+- **Third-party actions**: pinned by SHA, scanner without write credential (D7), Trivy binary pinned.
+- **Artifact hop** (`docker save` → upload → load): a few extra minutes and 1-day artifact storage in
+  exchange for keeping `packages: write` out of the scanning job.
+- **Size ~540 MB** vs. 750 MB of disk on Seenode Basic: warned at ≥ 700 MB (D8).
 
 ## Migration Plan
 
-No schema change, no data migration, nothing deployed. Merge the workflow to `develop`; verify with a
-`workflow_dispatch` from `develop` (dispatch image only); the first release tag after the merge
-(1.16.0) publishes the first release image. Rollback of this change: delete or disable the workflow;
-already published versions stay in GHCR and can be deleted by hand.
+No schema change, no data migration, nothing deployed. Merge the workflow to `develop` (static review);
+the next release archives the change and carries the workflow to `main`; its tag publishes the first
+release image; the post-release `docs:` PR records the verification. Rollback of this change: delete or
+disable the workflow; published versions stay in GHCR and can be deleted by hand.
 
 ## Open Questions
 
-Defaults below apply unless the owner says otherwise.
-
-- **P1 [NO BLOQUEANTE] — When to publish.** (a) Release tag `vX.Y.Z` + manual dispatch (D1).
-  (b) Also every push to `develop` (`sha-*`), promoting at release. (c) Also every push to
-  `release/*`. **Recommendation: (a)** — one image per release, nothing to prune, and dispatch covers
-  verification; (b) only pays off with a promote step that needs tree matching between the release tip
-  and the merge commit, which is out of scope.
-- **P2 [NO BLOQUEANTE] — Package visibility.** (a) Private (D9, owner's instruction). (b) Public,
-  since the repository and its source are public: no read credential for Seenode and no
-  account-wide PAT (Annex B.7, risk 4). **Recommendation: (a) now as instructed**; reconsider in the
-  deployment change, where the PAT risk becomes real.
-- **P3 [NO BLOQUEANTE] — Scan threshold.** (a) Block CRITICAL with fix (D6, Annex C.4). (b) Block HIGH
-  and CRITICAL with fix (Annex B.5). **Recommendation: (a)**, with HIGH listed in the summary; move to
-  (b) after the base image bump (P5).
-- **P4 [NO BLOQUEANTE] — Retention.** (a) Keep releases indefinitely, delete dispatch images by hand
-  after 30 days (D10). (b) Scheduled pruning job. **Recommendation: (a)**; revisit if storage passes
-  2 GB or billing starts.
-- **P5 [NO BLOQUEANTE] — Base image follow-up.** Open a separate change to bump
-  `Dockerfile.single-service` to Node 22 and pin the base by digest (and, later, multi-stage).
-  **Recommendation: yes, right after this one**, before the first image deployment.
-- **P6 [NO BLOQUEANTE] — Strategy document in the repository.**
-  `docs/despliegue/ESTRATEGIA-MULTI-APP-2026-11-26.md` is untracked in the owner's checkout, so this
-  change links to a file not on `develop`. **Recommendation:** version it in its own `docs:` PR; until
-  then the references are informative.
-- **P7 [NO BLOQUEANTE] — Runner variable.** Keep `runs-on: ubuntu-24.04` fixed like `ci.yml` (D11)
-  vs. `vars.RUNNER` (Annex C.4). **Recommendation: fixed**: the repository is public (no minutes), and
-  a self-hosted runner with `packages: write` is a larger surface.
+- **P1 — When to publish. RESOLVED:** release tag + manual dispatch (D1).
+- **P2 — Package visibility. RESOLVED:** private (D9).
+- **P3 — Scan threshold. RESOLVED:** block CRITICAL with a fix; HIGH listed (D6).
+- **P4 — Retention. RESOLVED:** releases forever; dispatch images deleted by hand after 30 days (D10).
+- **P5 — Base image. RESOLVED:** Node 22 (and digest pin) in a separate change, released before the
+  first tag that carries this workflow (D12).
+- **P6 — Strategy document. RESOLVED:** versioned in its own `docs:` PR.
+- **P7 — Runner. RESOLVED:** fixed `ubuntu-24.04` (D11).
+- **P8 [NO BLOQUEANTE] — Tag ruleset.** A repository ruleset restricting creation, update and deletion
+  of `v*` tags to admins. **Recommendation: yes**, as an owner action in the repository settings,
+  outside this change; without it the risk "guards protect against mistakes" stays accepted.
+- **P9 [NO BLOQUEANTE] — Dispatch on any branch.** Dispatch accepts any branch (D2) so throwaway
+  branches can verify the negative cases; its images carry only `sha-*` and are deleted by hand.
+  **Recommendation: keep.** An allow-list (`develop`, `main`, `release/*`) would make the
+  negative-case verification impossible without changing the workflow on `main`.
