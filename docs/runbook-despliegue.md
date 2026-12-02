@@ -532,9 +532,10 @@ paquete privado `ghcr.io/<organización en minúsculas>/reto-constancia` con las
 - **El job «Publicar en GHCR» se reejecuta más de un día después:** el artefacto con la imagen ya venció
   y falla. Hay que reejecutar **el workflow completo** (nueva construcción, nuevo análisis y nuevo
   digest; válido mientras no se haya subido ninguna etiqueta de esa corrida).
-- **Publicación a medias** (subió una etiqueta y no la otra): primero se reejecuta la corrida del tag,
-  antes de cualquier ejecución manual sobre ese commit. La corrida agrega la etiqueta que falta al mismo
-  digest, sin reconstruir.
+- **Publicación a medias** (subió una etiqueta y no la otra): primero se reejecuta la corrida del tag
+  con **«Re-run all jobs»**, antes de cualquier ejecución manual sobre ese commit. No sirve «Re-run
+  failed jobs»: «Publicar en GHCR» fallaría con «El registro cambió». La corrida agrega la etiqueta que
+  falta al mismo digest, sin reconstruir.
 - **Limpieza:** las versiones de release se conservan siempre. Las que solo tienen `sha-<commit>` (de
   ejecuciones manuales) se borran a mano pasados 30 días: GitHub → organización → Packages →
   `reto-constancia` → versiones → «Delete version», comprobando antes que la versión no tenga además una
