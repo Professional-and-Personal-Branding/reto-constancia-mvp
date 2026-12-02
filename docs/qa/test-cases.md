@@ -1,7 +1,7 @@
 # Catálogo de casos de prueba
 
 > Documento generado por `node scripts/validate-test-cases.mjs` a partir de [catalog.mjs](catalog.mjs). No lo edites a mano: cambia el catálogo y vuelve a validar.
-> Última validación: **2026-11-24** · rama `fix/deploy-smoke-build` · commit `81378c5`. Detalle en [validation-report.md](validation-report.md).
+> Última validación: **2026-12-02** · rama `feature/node22-base-image` · commit `31c5438`. Detalle en [validation-report.md](validation-report.md).
 
 **173 casos** · 173 aprobados · 0 fallidos · 0 con limitación conocida · 170 automatizados.
 
@@ -1442,7 +1442,7 @@
 - Con 0: falla la comprobación "otro cliente no comparte el límite" y termina con código 1.
 - Con 2: falla la comprobación de la entrada falsa y termina con código 1.
 
-**Verificación manual:** Aprobado el 2026-11-18. Evidencia: contenedor Dockerfile.single-service con --memory=512m --cpus=0.2 contra la base local (Next 15.5.28): sin TRUST_PROXY (default 1) OK exit 0; TRUST_PROXY=1 OK; TRUST_PROXY=2 FALLO en la entrada falsa de X-Forwarded-For (401 en vez de 429); TRUST_PROXY=0 FALLO en 'otro cliente no comparte el límite' (429). Next no añade su salto a X-Forwarded-For, por eso el valor es 1 y no 2 (design D5).
+**Verificación manual:** Aprobado el 2026-12-02. Evidencia: contenedor Dockerfile.single-service sobre node:22-bookworm-slim (Node 22.23.5, Next 15.5.29) con --memory=512m --cpus=0.2 contra la base local: sin TRUST_PROXY (default 1) OK exit 0; TRUST_PROXY=1 OK exit 0; TRUST_PROXY=0 FALLO en 'otro cliente no comparte el límite' (429); TRUST_PROXY=2 FALLO en la entrada falsa de X-Forwarded-For (401 en vez de 429); sin reinicios ni OOM. Next no añade su salto a X-Forwarded-For, por eso el valor es 1 y no 2 (design D5).
 
 <a id="chal"></a>
 
@@ -6402,7 +6402,7 @@
 
 **Precondiciones**
 
-- Imagen del servicio único construida y base local en marcha (prueba manual); node >= 20 (pruebas automáticas).
+- Imagen del servicio único construida y base local en marcha (prueba manual); node >= 22 (pruebas automáticas).
 
 **Datos de prueba:** scripts/start-prod.mjs con hijos falsos; contenedor con --memory=512m --cpus=0.2; docker kill --signal=SIGTERM
 
