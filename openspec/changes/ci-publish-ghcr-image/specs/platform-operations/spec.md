@@ -46,7 +46,9 @@ digest identifies one image manifest. It SHALL carry the OCI labels `source` (re
 #### Scenario: Inspecting a release image
 - **WHEN** the image `X.Y.Z` is inspected in the registry
 - **THEN** it has one manifest, for `linux/amd64`
-- **AND** its `revision` label equals the commit of the tag `vX.Y.Z` and its `version` label is `X.Y.Z`
+- **AND** its `revision` label equals the commit of the tag `vX.Y.Z`, which is the image's identity
+- **AND** its `version` label is `X.Y.Z`, except when the digest was promoted from a dispatch of the
+  same commit, where it keeps `sha-<commit>`
 - **AND** the package has no `latest` tag
 
 ### Requirement: Published tags are never overwritten and the lookup fails closed

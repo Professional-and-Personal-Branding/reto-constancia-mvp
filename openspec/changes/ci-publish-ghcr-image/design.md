@@ -83,7 +83,7 @@ Then:
 |---|---|
 | Every tag not found | build, scan and push (D6, D7) |
 | Every tag found, same `revision` as the commit and the same digest | nothing built or pushed; summary "already published" (digest, tags, revision; no size or scan: no local image); success |
-| Some tags found (same `revision`, one digest), the rest not found | **complete**: no rebuild; the missing tags are added to the existing digest (`imagetools create`) in `push`. When `X.Y.Z` is among the missing tags, `build-scan` first pulls that digest (`packages: read`) and scans it with the same gate. Covers "`X.Y.Z` pushed but `sha-` failed" and "the commit was already dispatched" |
+| Some tags found (same `revision`, one digest), the rest not found | **complete**: no rebuild; the missing tags are added to the existing digest `D` in `push` with `imagetools create --prefer-index=false` (the default wraps it in a new index with another digest), then the job checks that every new tag resolves to exactly `D` and fails otherwise. When `X.Y.Z` is among the missing tags, `build-scan` first pulls that digest (`packages: read`) and scans it with the same gate. Covers "`X.Y.Z` pushed but `sha-` failed" and "the commit was already dispatched" |
 | Any tag found with another `revision`, or found tags with different digests | **fail**: the registry no longer matches Git |
 
 So a dispatch never re-publishes an existing `sha-<commit>`, and a release version is never moved. A
