@@ -67,7 +67,10 @@ Before building, `prepare` looks up **every** tag the run would publish (`X.Y.Z`
 on a tag push, `sha-<commit>` on a dispatch) with `docker buildx imagetools inspect`. Each tag is
 classified:
 
-- **Not found:** only `manifest unknown` or `name unknown`. A `denied`/`unauthorized` answer counts as
+- **Not found:** only `manifest unknown` or `name unknown`, or the exact line
+  `ERROR: <ref>: not found`, with `<ref>` the exact reference being looked up: it is how
+  `imagetools inspect` prints the registry's 404 `MANIFEST_UNKNOWN`. Any other error fails (below).
+  A `denied`/`unauthorized` answer counts as
   not found **only** when the GitHub Packages REST listing of the organization's container packages
   (read with the same token) does not include `reto-constancia`, which is the expected answer before
   the first publication [S: GHCR's exact answer for a missing package is recorded as evidence by task
