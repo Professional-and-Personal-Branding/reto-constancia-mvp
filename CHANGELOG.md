@@ -7,6 +7,11 @@ Versionado [SemVer](https://semver.org/lang/es/).
 
 ### Agregado
 
+- Publicación de la imagen de release en GHCR (workflow `publish-image.yml`, separado de la CI): al
+  empujar el tag `vX.Y.Z` (o a mano, solo con `sha-<commit>`) construye `Dockerfile.single-service`
+  para `linux/amd64`, la analiza con Trivy (bloquea CRITICAL con corrección disponible) y la publica en
+  `ghcr.io/<organización>/reto-constancia`, sin `latest` y sin sobrescribir etiquetas. El digest queda
+  en el resumen de la corrida. Sin migraciones, sin dependencias de la aplicación y sin variables nuevas.
 - Servicio único (API y web en un contenedor, para un Web Service de Seenode; no hay migración ni
   dependencias nuevas y el despliegue en dos servicios sigue funcionando igual): `scripts/start-prod.mjs`
   (supervisor: migra, arranca la API en loopback, espera `/api/health`, arranca la web y termina todo si un

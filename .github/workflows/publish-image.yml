@@ -1,0 +1,408 @@
+name: Publicar imagen
+
+# Publica la imagen de Dockerfile.single-service en GHCR (openspec ci-publish-ghcr-image).
+# Solo por el tag de una release o a mano; nunca en un PR ni en un push a una rama. No es un check
+# obligatorio y no comparte disparadores con ci.yml.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions: {}
+
+# Por commit y sin cancelar: la corrida del tag y un dispatch del mismo commit se encolan.
+concurrency:
+  group: publish-image-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  PACKAGE_NAME: reto-constancia
+  # Aviso (sin fallar) cuando la imagen sin comprimir llega a este tamaño: el disco de Seenode Basic es de 750 MB.
+  SIZE_WARNING_MB: 700
+  # Versión fija del binario de Trivy, además del SHA de la action.
+  TRIVY_VERSION: v0.76.2
+
+jobs:
+  prepare:
+    name: Validar y consultar el registro
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      scan: ${{ steps.plan.outputs.scan }}
+      state: ${{ steps.lookup.outputs.state }}
+      digest: ${{ steps.lookup.outputs.digest }}
+      missing: ${{ steps.lookup.outputs.missing }}
+      image: ${{ steps.guard.outputs.image }}
+      commit: ${{ steps.guard.outputs.commit }}
+      tags: ${{ steps.meta.outputs.tags }}
+      labels: ${{ steps.meta.outputs.labels }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validar el evento y la referencia
+        id: guard
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          commit=$(git rev-parse 'HEAD^{commit}')
+          release_version=''
+          case "$EVENT_NAME/$REF_TYPE" in
+            push/tag)
+              [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "El tag no tiene la forma vX.Y.Z."
+              release_version=$(node -p "require('./backend/package.json').version")
+              [ "$REF_NAME" = "v$release_version" ] ||
+                fail "El tag $REF_NAME no coincide con la versión de backend/package.json (v$release_version)."
+              git merge-base --is-ancestor "$commit" refs/remotes/origin/main ||
+                fail "El commit del tag no es alcanzable desde main."
+              ;;
+            workflow_dispatch/branch) ;;
+            workflow_dispatch/tag) fail "No se publica a mano desde un tag: lo publica su propio push." ;;
+            *) fail "Evento o referencia no admitidos: $EVENT_NAME/$REF_TYPE." ;;
+          esac
+          {
+            echo "commit=$commit"
+            echo "release_version=$release_version"
+            echo "version=${release_version:-sha-$commit}"
+            echo "image=${REGISTRY}/${OWNER,,}/${PACKAGE_NAME}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Etiquetas y labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.guard.outputs.image }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=${{ steps.guard.outputs.release_version || 'sin-version' }},enable=${{ steps.guard.outputs.release_version != '' }}
+            type=raw,value=sha-${{ steps.guard.outputs.commit }}
+          labels: |
+            org.opencontainers.image.title=${{ env.PACKAGE_NAME }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.guard.outputs.commit }}
+            org.opencontainers.image.version=${{ steps.guard.outputs.version }}
+
+      # El host del login es fijo a propósito: el GITHUB_TOKEN solo se envía a ghcr.io.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Consultar las etiquetas a publicar
+        id: lookup
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE_OWNER: ${{ github.repository_owner }}
+          COMMIT: ${{ steps.guard.outputs.commit }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          mapfile -t refs <<<"$TAGS"
+          result=$(bash scripts/publish-image-lookup.sh "$COMMIT" "${refs[@]}")
+          echo "$result" >> "$GITHUB_OUTPUT"
+
+      - name: Decidir qué hacer
+        id: plan
+        env:
+          STATE: ${{ steps.lookup.outputs.state }}
+          DIGEST: ${{ steps.lookup.outputs.digest }}
+          MISSING: ${{ steps.lookup.outputs.missing }}
+          IMAGE: ${{ steps.guard.outputs.image }}
+          COMMIT: ${{ steps.guard.outputs.commit }}
+          RELEASE_VERSION: ${{ steps.guard.outputs.release_version }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          scan=false
+          case "$STATE" in
+            absent)
+              action=build
+              scan=true
+              ;;
+            partial)
+              action=complete
+              # Si falta la etiqueta de versión, el digest existente se vuelve a analizar antes.
+              if [ -n "$RELEASE_VERSION" ] && [[ " $MISSING " == *" $IMAGE:$RELEASE_VERSION "* ]]; then
+                scan=true
+              fi
+              ;;
+            published)
+              action=published
+              {
+                echo "## La imagen ya estaba publicada"
+                echo
+                echo "No se construyó ni se subió nada."
+                echo
+                echo "- Imagen: \`$IMAGE@$DIGEST\`"
+                echo "- Revisión: \`$COMMIT\`"
+                echo "- Etiquetas:"
+                while read -r ref; do echo "  - \`$ref\`"; done <<<"$TAGS"
+              } >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "::error::Estado inesperado del registro: '$STATE'."
+              exit 1
+              ;;
+          esac
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "scan=$scan" >> "$GITHUB_OUTPUT"
+
+  # Construye y analiza sin credencial de escritura en el registro.
+  build-scan:
+    name: Construir y analizar
+    needs: prepare
+    if: needs.prepare.outputs.scan == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # Solo se usa al completar etiquetas (descargar el digest ya publicado).
+      packages: read
+    outputs:
+      tar_sha256: ${{ steps.save.outputs.tar_sha256 }}
+      image_id: ${{ steps.save.outputs.image_id }}
+      size_bytes: ${{ steps.save.outputs.size_bytes }}
+      scan_result: ${{ steps.result.outputs.scan_result }}
+    env:
+      CANDIDATE: reto-constancia:candidate
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: needs.prepare.outputs.action == 'build'
+
+      - name: Construir la imagen
+        if: needs.prepare.outputs.action == 'build'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          file: Dockerfile.single-service
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.CANDIDATE }}
+          labels: ${{ needs.prepare.outputs.labels }}
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: needs.prepare.outputs.action == 'complete'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Descargar el digest ya publicado
+        if: needs.prepare.outputs.action == 'complete'
+        env:
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker pull --platform linux/amd64 "$IMAGE@$DIGEST"
+          docker tag "$IMAGE@$DIGEST" "$CANDIDATE"
+
+      # Primero se guarda el tar y después se analiza ESE tar: los bytes analizados son los que se suben.
+      - name: Guardar la imagen
+        id: save
+        run: |
+          set -euo pipefail
+          docker save "$CANDIDATE" -o "$RUNNER_TEMP/image.tar"
+          sizes=$(docker history --human=false --no-trunc --format '{{.Size}}' "$CANDIDATE")
+          {
+            echo "tar_sha256=$(sha256sum "$RUNNER_TEMP/image.tar" | cut -d' ' -f1)"
+            echo "image_id=$(docker image inspect --format '{{.Id}}' "$CANDIDATE")"
+            echo "size_bytes=$(awk '{ total += $1 } END { printf "%.0f", total }' <<<"$sizes")"
+          } >> "$GITHUB_OUTPUT"
+
+      # Las excepciones justificadas van en .trivyignore (raíz), que Trivy lee por su cuenta:
+      # cada CVE con su motivo y fecha de revisión.
+      - name: Informe de HIGH y CRITICAL (no bloquea)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          input: ${{ runner.temp }}/image.tar
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '0'
+          output: ${{ runner.temp }}/trivy-report.txt
+          cache: 'false'
+
+      - name: Publicar el informe en el resumen
+        run: |
+          {
+            echo "## Vulnerabilidades HIGH y CRITICAL (Trivy $TRIVY_VERSION)"
+            echo
+            echo '```'
+            head -c 900000 "$RUNNER_TEMP/trivy-report.txt"
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Bloquear CRITICAL con corrección disponible
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          input: ${{ runner.temp }}/image.tar
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: 'true'
+          exit-code: '1'
+          cache: 'false'
+          skip-setup-trivy: 'true'
+
+      - name: Resultado del análisis
+        id: result
+        run: >-
+          echo "scan_result=Trivy $TRIVY_VERSION: sin CRITICAL con corrección disponible; HIGH y
+          CRITICAL sin corrección, en el resumen de 'Construir y analizar'" >> "$GITHUB_OUTPUT"
+
+      - name: Pasar la imagen al job de publicación
+        if: needs.prepare.outputs.action == 'build'
+        uses: actions/upload-artifact@v7
+        with:
+          name: image-tar
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # Único job con permiso de escritura en el registro.
+  push:
+    name: Publicar en GHCR
+    needs: [prepare, build-scan]
+    # Corre también cuando no hizo falta analizar (completar solo la etiqueta sha-).
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.action != 'published' &&
+      (needs.build-scan.result == 'success' ||
+      (needs.build-scan.result == 'skipped' && needs.prepare.outputs.scan == 'false'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    env:
+      ACTION: ${{ needs.prepare.outputs.action }}
+      IMAGE: ${{ needs.prepare.outputs.image }}
+      COMMIT: ${{ needs.prepare.outputs.commit }}
+      TAGS: ${{ needs.prepare.outputs.tags }}
+      CANDIDATE: reto-constancia:candidate
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Descargar la imagen analizada
+        if: needs.prepare.outputs.action == 'build'
+        uses: actions/download-artifact@v8
+        with:
+          name: image-tar
+          path: ${{ runner.temp }}
+
+      - name: Verificar que es la imagen analizada y cargarla
+        if: needs.prepare.outputs.action == 'build'
+        env:
+          TAR_SHA256: ${{ needs.build-scan.outputs.tar_sha256 }}
+          IMAGE_ID: ${{ needs.build-scan.outputs.image_id }}
+        run: |
+          set -euo pipefail
+          echo "$TAR_SHA256  $RUNNER_TEMP/image.tar" | sha256sum --check --strict
+          docker load -i "$RUNNER_TEMP/image.tar"
+          loaded=$(docker image inspect --format '{{.Id}}' "$CANDIDATE")
+          [ "$loaded" = "$IMAGE_ID" ] || { echo "::error::El ID de la imagen cargada ($loaded) no es el analizado."; exit 1; }
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publicar o completar las etiquetas
+        id: publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE_OWNER: ${{ github.repository_owner }}
+          STATE: ${{ needs.prepare.outputs.state }}
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+          MISSING: ${{ needs.prepare.outputs.missing }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          value() { sed -n "s/^$1=//p" <<<"$2"; }
+          mapfile -t refs <<<"$TAGS"
+
+          before=$(bash scripts/publish-image-lookup.sh "$COMMIT" "${refs[@]}")
+          if [ "$(value state "$before")" != "$STATE" ] || [ "$(value digest "$before")" != "$DIGEST" ] ||
+            [ "$(value missing "$before")" != "$MISSING" ]; then
+            fail "El registro cambió desde la primera consulta. Volvé a ejecutar el workflow completo."
+          fi
+
+          case "$ACTION" in
+            build)
+              for ref in "${refs[@]}"; do
+                docker tag "$CANDIDATE" "$ref"
+                docker push "$ref"
+              done
+              ;;
+            complete)
+              read -r -a pending <<<"$MISSING"
+              for ref in "${pending[@]}"; do
+                docker buildx imagetools create --prefer-index=false -t "$ref" "$IMAGE@$DIGEST"
+              done
+              ;;
+            *) fail "Acción inesperada: $ACTION." ;;
+          esac
+
+          after=$(bash scripts/publish-image-lookup.sh "$COMMIT" "${refs[@]}")
+          [ "$(value state "$after")" = published ] || fail "Falta alguna etiqueta después de publicar."
+          published=$(value digest "$after")
+          if [ "$ACTION" = complete ] && [ "$published" != "$DIGEST" ]; then
+            fail "Las etiquetas nuevas no resuelven al digest existente $DIGEST."
+          fi
+          echo "digest=$published" >> "$GITHUB_OUTPUT"
+
+      - name: Resumen de la publicación
+        env:
+          DIGEST: ${{ steps.publish.outputs.digest }}
+          SIZE_BYTES: ${{ needs.build-scan.outputs.size_bytes }}
+          SCAN_RESULT: ${{ needs.build-scan.outputs.scan_result }}
+        run: |
+          set -euo pipefail
+          size='no disponible (no se construyó ni descargó la imagen)'
+          megabytes=0
+          if [ -n "$SIZE_BYTES" ]; then
+            megabytes=$((SIZE_BYTES / 1000000))
+            size="$megabytes MB sin comprimir"
+          fi
+          {
+            echo "## Imagen publicada"
+            echo
+            echo "- Imagen: \`$IMAGE@$DIGEST\`"
+            echo "- Revisión: \`$COMMIT\`"
+            echo "- Etiquetas:"
+            while read -r ref; do echo "  - \`$ref\`"; done <<<"$TAGS"
+            echo "- Tamaño: $size"
+            echo "- Análisis: ${SCAN_RESULT:-no se repitió (solo se completó la etiqueta del commit)}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$megabytes" -ge "$SIZE_WARNING_MB" ]; then
+            warning="La imagen pesa $megabytes MB, igual o más que el umbral de $SIZE_WARNING_MB MB."
+            echo "::warning::$warning"
+            printf '\n**Aviso:** %s\n' "$warning" >> "$GITHUB_STEP_SUMMARY"
+          fi

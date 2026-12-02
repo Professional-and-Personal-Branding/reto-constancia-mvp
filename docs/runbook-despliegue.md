@@ -284,6 +284,11 @@ actividad, validar) y no se corrige en minutos.
 3. Repite la prueba de humo sobre la versión anterior.
 4. Avisa al administrador del reto y registra el incidente (§8).
 
+**Despliegue por imagen** (cuando una plataforma despliegue la imagen de GHCR y no el repositorio):
+revertir es redesplegar el digest `@sha256:…` de la release anterior, anotado en el registro (§8).
+La regla de datos no cambia: las migraciones solo avanzan, así que el paso 2 se aplica igual. Cómo se
+publica la imagen y qué hacer si falla: §8, «Imagen en GHCR».
+
 En la lista por versión de abajo, «API y web juntas» ya es automático con el servicio único (un solo
 redeploy); la regla sigue importando en el esquema de dos servicios (Apéndice A).
 
@@ -501,8 +506,39 @@ Después de cada despliegue, anota en `docs/testing.md` (Registro de ejecuciones
 canal del equipo:
 
 - versión y commit desplegados, fecha y hora;
+- referencia de la imagen por digest de la release (`ghcr.io/…/reto-constancia@sha256:…`), tomada del
+  resumen de la corrida «Publicar imagen»;
 - resultado de la prueba de humo;
 - incidencias y si hubo reversión.
+
+### Imagen en GHCR
+
+Al empujar el tag `vX.Y.Z`, el workflow «Publicar imagen» (`.github/workflows/publish-image.yml`)
+construye `Dockerfile.single-service` para `linux/amd64`, la analiza con Trivy y la publica en el
+paquete privado `ghcr.io/<organización en minúsculas>/reto-constancia` con las etiquetas `X.Y.Z` y
+`sha-<commit>` (nunca `latest`). A mano (`workflow_dispatch`, desde una rama) publica solo
+`sha-<commit>`. Una etiqueta publicada no se sobrescribe. El identificador de una release es su digest.
+
+| Versión | Commit | Imagen (digest) |
+|---|---|---|
+| (la primera release que incluya el workflow) | | |
+
+- **El análisis falla en un tag** (CRITICAL con corrección disponible): no existe imagen de esa versión.
+  El tag de Git **no** se mueve ni se borra y la release sigue valiendo para el despliegue desde Git. Se
+  corrige en `X.Y.(Z+1)`: subir la base o la dependencia, o agregar la excepción a `.trivyignore` (en la
+  raíz: CVE, motivo y fecha de revisión), revisada en el PR de esa release. Si la causa fue de
+  infraestructura (por ejemplo, la base de vulnerabilidades no se descargó), se vuelve a ejecutar tal
+  cual.
+- **El job «Publicar en GHCR» se reejecuta más de un día después:** el artefacto con la imagen ya venció
+  y falla. Hay que reejecutar **el workflow completo** (nueva construcción, nuevo análisis y nuevo
+  digest; válido mientras no se haya subido ninguna etiqueta de esa corrida).
+- **Publicación a medias** (subió una etiqueta y no la otra): primero se reejecuta la corrida del tag,
+  antes de cualquier ejecución manual sobre ese commit. La corrida agrega la etiqueta que falta al mismo
+  digest, sin reconstruir.
+- **Limpieza:** las versiones de release se conservan siempre. Las que solo tienen `sha-<commit>` (de
+  ejecuciones manuales) se borran a mano pasados 30 días: GitHub → organización → Packages →
+  `reto-constancia` → versiones → «Delete version», comprobando antes que la versión no tenga además una
+  etiqueta `X.Y.Z`.
 
 ---
 
