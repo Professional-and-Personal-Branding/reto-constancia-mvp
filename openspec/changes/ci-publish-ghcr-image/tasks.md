@@ -17,7 +17,7 @@
 
 ## 2. Pre-release review (in the workflow PR)
 
-- [ ] 2.1 The PR shows only the 3 required jobs; the publication workflow does not run on it
+- [x] 2.1 The PR shows only the 3 required jobs; the publication workflow does not run on it
 - [x] 2.2 Static review against D1–D12: triggers, per-job permissions, no write permission in `build-scan`, save-before-scan and checksum check, SHA pins, Trivy binary pin, `latest=false`, per-commit concurrency, guard per event
 - [x] 2.3 Static review (declared as the only evidence, not reproduced at runtime) of the scenarios "Existing tag from another commit" and found tags with different digests: provoking them needs a write credential outside the workflow, which this change does not create
 
