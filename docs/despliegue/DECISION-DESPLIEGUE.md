@@ -73,7 +73,7 @@ El único veto del panel fue el de Render. Una nota sobre el conteo: el script v
 
 - Un solo contenedor con dos procesos: un fallo de memoria tira API y web a la vez. Mitigación: supervisor que reinicia el servicio y comprobación de `/api/health` tras cada despliegue.
 - Sin plan gratuito: si se agotan los créditos, el servicio se detiene. Mitigación: cargar saldo con margen y revisar el panel cada mes.
-- Seenode es un proveedor chico y varias páginas de su documentación devolvieron 404 al panel; por eso la salida es estándar (`pg_dump`, Node 20, Docker).
+- Seenode es un proveedor chico y varias páginas de su documentación devolvieron 404 al panel; por eso la salida es estándar (`pg_dump`, Node 22, Docker).
 
 ## Plan B (VPS): el proxy inverso es obligatorio
 

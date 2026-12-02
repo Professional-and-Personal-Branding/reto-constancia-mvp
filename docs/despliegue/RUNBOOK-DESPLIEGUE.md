@@ -255,7 +255,7 @@ Para ver los errores de producción: pestaña de registros del Web Service en el
 
 ## Salir de Seenode
 
-La salida es estándar: `pg_dump --format=custom` (lo que ya hace `db-backup.mjs`), Node 20 y los Dockerfile del repositorio (`Dockerfile.single-service` para el servicio único; `backend/Dockerfile` para la API sola). Se lleva la base, el repositorio y las fotos (en Cloudinary del owner); se pierde la URL `*.seenode.app` y hay que cambiar `CORS_ORIGIN`. El plan B es un VPS con Docker Compose: ver [DECISION-DESPLIEGUE.md](DECISION-DESPLIEGUE.md). Irreversible: borrar la base o la cuenta de Seenode sin una copia probada.
+La salida es estándar: `pg_dump --format=custom` (lo que ya hace `db-backup.mjs`), Node 22 y los Dockerfile del repositorio (`Dockerfile.single-service` para el servicio único; `backend/Dockerfile` para la API sola). Se lleva la base, el repositorio y las fotos (en Cloudinary del owner); se pierde la URL `*.seenode.app` y hay que cambiar `CORS_ORIGIN`. El plan B es un VPS con Docker Compose: ver [DECISION-DESPLIEGUE.md](DECISION-DESPLIEGUE.md). Irreversible: borrar la base o la cuenta de Seenode sin una copia probada.
 
 ## Cierre del despliegue
 

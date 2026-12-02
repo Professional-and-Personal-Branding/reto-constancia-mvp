@@ -611,7 +611,7 @@ export const CASES = [
       'Con 0: falla la comprobación "otro cliente no comparte el límite" y termina con código 1.',
       'Con 2: falla la comprobación de la entrada falsa y termina con código 1.',
     ],
-    manual: { date: '2026-11-18', result: 'Aprobado', evidence: "contenedor Dockerfile.single-service con --memory=512m --cpus=0.2 contra la base local (Next 15.5.28): sin TRUST_PROXY (default 1) OK exit 0; TRUST_PROXY=1 OK; TRUST_PROXY=2 FALLO en la entrada falsa de X-Forwarded-For (401 en vez de 429); TRUST_PROXY=0 FALLO en 'otro cliente no comparte el límite' (429). Next no añade su salto a X-Forwarded-For, por eso el valor es 1 y no 2 (design D5)" },
+    manual: { date: '2026-12-02', result: 'Aprobado', evidence: "contenedor Dockerfile.single-service sobre node:22-bookworm-slim (Node 22.23.5, Next 15.5.29) con --memory=512m --cpus=0.2 contra la base local: sin TRUST_PROXY (default 1) OK exit 0; TRUST_PROXY=1 OK exit 0; TRUST_PROXY=0 FALLO en 'otro cliente no comparte el límite' (429); TRUST_PROXY=2 FALLO en la entrada falsa de X-Forwarded-For (401 en vez de 429); sin reinicios ni OOM. Next no añade su salto a X-Forwarded-For, por eso el valor es 1 y no 2 (design D5)" },
   },
 
   // ───────────────────────────── CHAL ─────────────────────────────
@@ -2792,7 +2792,7 @@ export const CASES = [
 
   {
     id: 'TC-HEALTH-07', title: 'El servicio único arranca, responde y se detiene en orden', priority: 'Alta', type: 'Funcional', guide: '8.1',
-    pre: ['Imagen del servicio único construida y base local en marcha (prueba manual); node >= 20 (pruebas automáticas).'],
+    pre: ['Imagen del servicio único construida y base local en marcha (prueba manual); node >= 22 (pruebas automáticas).'],
     data: 'scripts/start-prod.mjs con hijos falsos; contenedor con --memory=512m --cpus=0.2; docker kill --signal=SIGTERM',
     steps: [
       'Arrancar el supervisor: migra, arranca la API en loopback, espera /api/health y arranca la web.',
