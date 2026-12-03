@@ -1,7 +1,7 @@
 # Reporte de validación de casos de prueba
 
-- **Fecha:** 2026-12-02 23:32 (UTC)
-- **Código:** rama `feature/node22-base-image`, commit `31c5438`
+- **Fecha:** 2026-12-03 00:12 (UTC)
+- **Código:** rama `release/1.16.0`, commit `dc8fbd5`
 - **Entorno:** Node v22.23.1, win32; API http://localhost:3002/api; Postgres local (Docker, puerto 5433)
 - **Comando:** `node scripts/validate-test-cases.mjs`
 
@@ -15,13 +15,13 @@ Se ejecutaron **971 pruebas** automatizadas: 971 pasaron y 0 fallaron.
 
 | Suite | Ubicación | Pruebas | Pasan | Fallan | Duración | Ejecutada (UTC) |
 |---|---|---:|---:|---:|---:|---|
-| Unitarias (Jest) | `backend/src/**/*.spec.ts` | 442 | 442 | 0 | 18.6 s | 2026-12-02 23:29 |
-| Unitarias de la web (node:test) | `frontend/lib/*.test.ts` | 92 | 92 | 0 | 2.9 s | 2026-12-02 23:29 |
-| API e2e (Jest + supertest) | `backend/test/*.e2e-spec.ts` | 221 | 221 | 0 | 40.1 s | 2026-12-02 23:29 |
-| Recorridos de UI (Playwright) | `e2e/tests/*.spec.ts` | 86 | 86 | 0 | 92.1 s | 2026-12-02 23:31 |
-| Capturas de la guía (Playwright) | `e2e/guide/capture.spec.ts` | 27 | 27 | 0 | 35.1 s | 2026-12-02 23:31 |
-| Sesiones paralelas (script) | `scripts/parallel-session-test.mjs` | 70 | 70 | 0 | 1.3 s | 2026-12-02 23:31 |
-| Scripts de la raíz (node:test) | `scripts/lib/*.test.mjs` | 33 | 33 | 0 | 4.4 s | 2026-12-02 23:32 |
+| Unitarias (Jest) | `backend/src/**/*.spec.ts` | 442 | 442 | 0 | 44.6 s | 2026-12-03 00:07 |
+| Unitarias de la web (node:test) | `frontend/lib/*.test.ts` | 92 | 92 | 0 | 11.3 s | 2026-12-03 00:07 |
+| API e2e (Jest + supertest) | `backend/test/*.e2e-spec.ts` | 221 | 221 | 0 | 63.6 s | 2026-12-03 00:08 |
+| Recorridos de UI (Playwright) | `e2e/tests/*.spec.ts` | 86 | 86 | 0 | 115.2 s | 2026-12-03 00:10 |
+| Capturas de la guía (Playwright) | `e2e/guide/capture.spec.ts` | 27 | 27 | 0 | 44.2 s | 2026-12-03 00:11 |
+| Sesiones paralelas (script) | `scripts/parallel-session-test.mjs` | 70 | 70 | 0 | 2.0 s | 2026-12-03 00:11 |
+| Scripts de la raíz (node:test) | `scripts/lib/*.test.mjs` | 33 | 33 | 0 | 10.8 s | 2026-12-03 00:12 |
 
 ## Casos por prioridad
 
