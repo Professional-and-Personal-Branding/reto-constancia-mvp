@@ -1,9 +1,9 @@
 # Catálogo de casos de prueba
 
 > Documento generado por `node scripts/validate-test-cases.mjs` a partir de [catalog.mjs](catalog.mjs). No lo edites a mano: cambia el catálogo y vuelve a validar.
-> Última validación: **2026-12-02** · rama `feature/node22-base-image` · commit `31c5438`. Detalle en [validation-report.md](validation-report.md).
+> Última validación: **2026-12-03** · rama `feature/private-payment-proofs` · commit `0a0780f`. Detalle en [validation-report.md](validation-report.md).
 
-**173 casos** · 173 aprobados · 0 fallidos · 0 con limitación conocida · 170 automatizados.
+**178 casos** · 178 aprobados · 0 fallidos · 0 con limitación conocida · 175 automatizados.
 
 ## Cómo leer cada caso
 
@@ -18,14 +18,14 @@
 | Módulo | Casos | Aprobados | Otros |
 |---|---:|---:|---:|
 | [Autenticación y sesión](#auth) | 24 | 24 | 0 |
-| [Seguridad y configuración](#sec) | 16 | 16 | 0 |
+| [Seguridad y configuración](#sec) | 17 | 17 | 0 |
 | [Gestión de retos](#chal) | 26 | 26 | 0 |
 | [Participantes y pagos](#part) | 11 | 11 | 0 |
 | [Actividades y validación](#act) | 29 | 29 | 0 |
 | [Resultados y premiación](#res) | 6 | 6 | 0 |
 | [Reglas de puntaje](#score) | 8 | 8 | 0 |
-| [Finanzas](#fin) | 9 | 9 | 0 |
-| [Carga de archivos](#up) | 9 | 9 | 0 |
+| [Finanzas](#fin) | 11 | 11 | 0 |
+| [Carga de archivos](#up) | 11 | 11 | 0 |
 | [Importación masiva](#imp) | 12 | 12 | 0 |
 | [Interfaz y navegación](#ui) | 14 | 14 | 0 |
 | [Salud del servicio](#health) | 8 | 8 | 0 |
@@ -897,6 +897,7 @@
 | [TC-SEC-14](#tc-sec-14) | Siempre queda un administrador activo y nadie se desactiva a sí mismo | Alta | Seguridad | ✅ Aprobado |
 | [TC-SEC-15](#tc-sec-15) | La web envía cabeceras de seguridad | Alta | Seguridad | ✅ Aprobado |
 | [TC-SEC-16](#tc-sec-16) | El límite de login distingue clientes detrás de la cadena de proxies | Alta | Seguridad | ✅ Aprobado (manual) |
+| [TC-SEC-17](#tc-sec-17) | Ninguna respuesta expone la URL ni el id de un comprobante | Alta | Seguridad | ✅ Aprobado |
 
 <a id="tc-sec-01"></a>
 
@@ -1117,14 +1118,14 @@
 **Resultado esperado**
 
 - Ningún reto trae la lista de inscritos; cada uno trae isParticipant.
-- me trae solo paid, paidAt, amountPaid, paymentProofUrl, paymentProofUploadedAt, joinedAt y paymentStatus (siete claves), con los valores de Ana.
+- me trae solo paid, paidAt, amountPaid, hasPaymentProof, paymentProofUploadedAt, joinedAt y paymentStatus (siete claves), con los valores de Ana.
 - El inicio muestra "Estado: pagado" en el comprobante de pago.
 
 **Validación automatizada**
 
 | | Suite | Archivo | Prueba |
 |---|---|---|---|
-| ✅ | Unitaria | `privacy.spec.ts` | devuelve los seis campos propios más paymentStatus, sin el id de Cloudinary |
+| ✅ | Unitaria | `privacy.spec.ts` | devuelve los seis campos propios más paymentStatus, sin la URL ni el id del comprobante |
 | ✅ | Unitaria | `privacy.spec.ts` | participante: el estado de pago de otra persona no aparece en ninguna parte |
 | ✅ | Unitaria | `privacy.spec.ts` | participante inscrito: sin participants, con su me e isParticipant |
 | ✅ | Unitaria | `privacy.spec.ts` | una columna nueva del inscrito no se filtra en me |
@@ -1161,7 +1162,7 @@
 
 | | Suite | Archivo | Prueba |
 |---|---|---|---|
-| ✅ | Unitaria | `privacy.spec.ts` | admin: participants intactos más me |
+| ✅ | Unitaria | `privacy.spec.ts` | admin: las filas completas con hasPaymentProof, sin URL ni id del comprobante, más me |
 | ✅ | Unitaria | `privacy.spec.ts` | admin inscrito: también recibe su propio me |
 | ✅ | Unitaria | `privacy.spec.ts` | participante no inscrito: me null y sin participants |
 | ✅ | Unitaria | `privacy.spec.ts` | null si no está inscrito |
@@ -1443,6 +1444,43 @@
 - Con 2: falla la comprobación de la entrada falsa y termina con código 1.
 
 **Verificación manual:** Aprobado el 2026-12-02. Evidencia: contenedor Dockerfile.single-service sobre node:22-bookworm-slim (Node 22.23.5, Next 15.5.29) con --memory=512m --cpus=0.2 contra la base local: sin TRUST_PROXY (default 1) OK exit 0; TRUST_PROXY=1 OK exit 0; TRUST_PROXY=0 FALLO en 'otro cliente no comparte el límite' (429); TRUST_PROXY=2 FALLO en la entrada falsa de X-Forwarded-For (401 en vez de 429); sin reinicios ni OOM. Next no añade su salto a X-Forwarded-For, por eso el valor es 1 y no 2 (design D5).
+
+<a id="tc-sec-17"></a>
+
+### TC-SEC-17 · Ninguna respuesta expone la URL ni el id de un comprobante
+
+| Módulo | Prioridad | Tipo | Paso de la guía | Estado |
+|---|---|---|---|---|
+| Seguridad y configuración | Alta | Seguridad | 6.1 | ✅ Aprobado |
+
+**Precondiciones**
+
+- Reto con un participante que subió su comprobante y otro sin comprobante.
+
+**Datos de prueba:** GET /api/challenges/:id y /participants como admin; GET /api/challenges/:id como el participante; PATCH de pago
+
+**Pasos**
+
+1. Leer el reto como el participante y como el admin.
+2. Marcar un pago y revisar la respuesta.
+
+**Resultado esperado**
+
+- me trae hasPaymentProof y no trae paymentProofUrl ni paymentProofCloudinaryId.
+- Las filas del admin traen hasPaymentProof (true solo para quien subió) y no traen paymentProofUrl ni paymentProofCloudinaryId.
+- Las respuestas de las escrituras (comprobante, pago, inscripción) tampoco los traen.
+
+**Validación automatizada**
+
+| | Suite | Archivo | Prueba |
+|---|---|---|---|
+| ✅ | Unitaria | `privacy.spec.ts` | devuelve los seis campos propios más paymentStatus, sin la URL ni el id del comprobante |
+| ✅ | Unitaria | `privacy.spec.ts` | admin: las filas completas con hasPaymentProof, sin URL ni id del comprobante, más me |
+| ✅ | Unitaria | `challenges.service.spec.ts` | marcar un pago y listar los inscritos responden con hasPaymentProof, sin URL ni id |
+| ✅ | API e2e | `payment-proof-access.e2e-spec.ts` | PROOF: me y las filas del admin dicen si hay comprobante, sin URL ni id |
+| ✅ | API e2e | `platform-rules.e2e-spec.ts` | SEC: el admin conserva la lista de inscritos con email y pago, más me |
+| ✅ | UI | `11-privacy.spec.ts` | la lista de retos activos no trae inscritos y el pago propio va en me |
+| ✅ | UI | `11-privacy.spec.ts` | el detalle del reto se proyecta por rol |
 
 <a id="chal"></a>
 
@@ -2662,7 +2700,7 @@
 
 **Resultado esperado**
 
-- Se guarda paymentProofUrl y aparece "Ver comprobante cargado".
+- Se guarda el comprobante (la respuesta trae hasPaymentProof, sin URL) y aparece "Ver comprobante cargado".
 - El comprobante no marca el pago: paid sigue en false hasta que el admin lo marca.
 - El admin ve "Ver comprobante de pago" y el comprobante entra en su cola "Por revisar".
 - El inicio del participante dice "Estado: comprobante en revisión" con la fecha de subida.
@@ -4541,6 +4579,8 @@
 | [TC-FIN-07](#tc-fin-07) | Los pagos se cierran con el reto | Alta | Seguridad | ✅ Aprobado |
 | [TC-FIN-08](#tc-fin-08) | Comprobante por revisar: regla derivada y resumen financiero | Alta | Funcional | ✅ Aprobado |
 | [TC-FIN-09](#tc-fin-09) | Cola de comprobantes del admin en la web | Alta | UI | ✅ Aprobado |
+| [TC-FIN-10](#tc-fin-10) | Abrir un comprobante con un enlace temporal | Alta | Seguridad | ✅ Aprobado |
+| [TC-FIN-11](#tc-fin-11) | Ver el comprobante desde la web | Alta | UI | ✅ Aprobado |
 
 <a id="tc-fin-01"></a>
 
@@ -4887,6 +4927,96 @@
 | ✅ | Web (unitaria) | `payment.test.ts` | amountOwed y la fecha de subida |
 | ✅ | Guía | `capture.spec.ts` | cola de comprobantes por revisar |
 
+<a id="tc-fin-10"></a>
+
+### TC-FIN-10 · Abrir un comprobante con un enlace temporal
+
+| Módulo | Prioridad | Tipo | Paso de la guía | Estado |
+|---|---|---|---|---|
+| Finanzas | Alta | Seguridad | 3.3 | ✅ Aprobado |
+
+**Precondiciones**
+
+- Participante con comprobante, otro participante y un administrador.
+
+**Datos de prueba:** GET /api/challenges/:id/participants/me/payment-proof y /participants/:userId/payment-proof
+
+**Pasos**
+
+1. Pedir el enlace propio, el de otro (como participante) y el de cualquiera (como admin).
+2. Abrir el enlace.
+3. Abrirlo vencido o alterado y pedir la ruta estática del comprobante.
+
+**Resultado esperado**
+
+- El dueño y el admin reciben { url, expiresAt } con Cache-Control: no-store y el archivo, también con el reto cerrado.
+- Otro participante recibe 403; sin comprobante responde 404 "No hay comprobante cargado".
+- Un enlace vencido o alterado responde 403 "Enlace vencido o no válido" y la ruta estática del comprobante da 404.
+- Con Cloudinary el enlace es una descarga firmada que vence a los 5 minutos; un comprobante público anterior o externo se devuelve tal cual.
+
+**Validación automatizada**
+
+| | Suite | Archivo | Prueba |
+|---|---|---|---|
+| ✅ | Unitaria | `upload-policy.spec.ts` | clasifica autenticado, público anterior, local y externo, con su formato |
+| ✅ | Unitaria | `upload-policy.spec.ts` | una URL del seed es externa, y sin Cloudinary nada se firma como autenticado |
+| ✅ | Unitaria | `upload-policy.spec.ts` | las rutas de comprobantes no se sirven de forma estática, ni escritas de otra forma |
+| ✅ | Unitaria | `upload.service.spec.ts` | un autenticado recibe una descarga firmada de 5 minutos, nunca la URL guardada |
+| ✅ | Unitaria | `upload.service.spec.ts` | un público anterior o una URL externa se devuelven tal cual y sin vencimiento |
+| ✅ | Unitaria | `upload.service.spec.ts` | firma el archivo propio y lo sirve con su tipo de contenido |
+| ✅ | Unitaria | `upload.service.spec.ts` | vencido o alterado responde 403 Enlace vencido o no válido |
+| ✅ | Unitaria | `upload.service.spec.ts` | la clave es propia de cada arranque: otro proceso no acepta el enlace |
+| ✅ | Unitaria | `upload.service.spec.ts` | un archivo que ya no está responde 404 y nunca se sale de la carpeta de subidas |
+| ✅ | Unitaria | `upload.service.spec.ts` | fuera del modo local el enlace no existe (404), también en producción sin Cloudinary |
+| ✅ | Unitaria | `challenges.service.spec.ts` | el enlace se calcula desde la fila del inscrito, también con el reto cerrado |
+| ✅ | Unitaria | `challenges.service.spec.ts` | sin reto 404, sin inscripción 403 propio y 404 al admin, sin comprobante 404 |
+| ✅ | Unitaria | `challenges.controller.spec.ts` | la propia es para cualquier sesión, la ajena solo para el admin y ninguna se cachea |
+| ✅ | Unitaria | `challenges.controller.spec.ts` | me se declara antes que :userId para que no se tome como un usuario |
+| ✅ | API e2e | `payment-proof-access.e2e-spec.ts` | PROOF: el comprobante no se sirve de forma estática y la foto de actividad sí |
+| ✅ | API e2e | `payment-proof-access.e2e-spec.ts` | PROOF: el dueño y el admin reciben un enlace de 5 minutos que entrega el archivo |
+| ✅ | API e2e | `payment-proof-access.e2e-spec.ts` | PROOF: otro participante recibe 403 en las dos rutas y no se entera de nada |
+| ✅ | API e2e | `payment-proof-access.e2e-spec.ts` | PROOF: sin comprobante o sin reto responde 404 |
+| ✅ | API e2e | `payment-proof-access.e2e-spec.ts` | PROOF: un enlace vencido o alterado responde 403 Enlace vencido o no válido |
+| ✅ | API e2e | `payment-proof-access.e2e-spec.ts` | PROOF: un comprobante externo se devuelve tal cual y con expiresAt null |
+| ✅ | API e2e | `payment-proof-access.e2e-spec.ts` | PROOF: con el reto cerrado el comprobante se sigue abriendo |
+
+<a id="tc-fin-11"></a>
+
+### TC-FIN-11 · Ver el comprobante desde la web
+
+| Módulo | Prioridad | Tipo | Paso de la guía | Estado |
+|---|---|---|---|---|
+| Finanzas | Alta | UI | 3.3 | ✅ Aprobado |
+
+**Precondiciones**
+
+- Participante inscrito en un reto con cuota.
+
+**Datos de prueba:** Una imagen como comprobante
+
+**Pasos**
+
+1. Como participante, subir el comprobante y pulsar "Ver comprobante cargado".
+2. Como admin, filtrar Por revisar y pulsar "Ver comprobante de pago".
+3. Repetir con la API respondiendo un error.
+
+**Resultado esperado**
+
+- Se abre una pestaña nueva sin opener con el archivo.
+- Si falla, la pestaña se cierra y aparece "No se pudo abrir el comprobante. Intenta de nuevo.".
+- Si el navegador bloquea la pestaña, aparece el enlace "Abrir comprobante".
+
+**Validación automatizada**
+
+| | Suite | Archivo | Prueba |
+|---|---|---|---|
+| ✅ | Web (unitaria) | `payment-proof.test.ts` | abre la pestaña en el clic, sin opener, y después carga el enlace emitido |
+| ✅ | Web (unitaria) | `payment-proof.test.ts` | si la API falla cierra la pestaña y avisa en español |
+| ✅ | Web (unitaria) | `payment-proof.test.ts` | con la pestaña bloqueada devuelve el enlace para abrirlo a mano |
+| ✅ | UI | `20-payment-proofs.spec.ts` | sube su comprobante y lo abre en una pestaña nueva sin opener |
+| ✅ | UI | `20-payment-proofs.spec.ts` | si no se puede emitir el enlace cierra la pestaña y avisa |
+| ✅ | UI | `20-payment-proofs.spec.ts` | abre el comprobante desde Por revisar |
+
 <a id="up"></a>
 
 ## Carga de archivos
@@ -4902,6 +5032,8 @@
 | [TC-UP-07](#tc-up-07) | Retirar una actividad libera sus fotos | Alta | Funcional | ✅ Aprobado |
 | [TC-UP-08](#tc-up-08) | El comprobante reemplazado se conserva salvo configuración | Alta | Funcional | ✅ Aprobado |
 | [TC-UP-09](#tc-up-09) | Reporte de archivos huérfanos | Media | Funcional | ✅ Aprobado |
+| [TC-UP-10](#tc-up-10) | Comprobantes con entrega autenticada | Alta | Seguridad | ✅ Aprobado |
+| [TC-UP-11](#tc-up-11) | Borrado y huérfanos con los dos tipos de entrega | Media | Funcional | ✅ Aprobado |
 
 <a id="tc-up-01"></a>
 
@@ -5041,7 +5173,7 @@
 **Resultado esperado**
 
 - El PDF de actividad muestra "Formato no permitido. Usa JPG, PNG, WEBP o HEIC (PDF solo para comprobantes)" y no se registra nada.
-- El comprobante en PDF se sube y queda el enlace "Ver comprobante cargado".
+- El comprobante en PDF se sube y queda el botón "Ver comprobante cargado".
 - Un archivo mayor que maxBytes muestra "El archivo supera el tamaño máximo (10 MB)" sin subirse.
 
 **Validación automatizada**
@@ -5260,6 +5392,86 @@
 |---|---|---|---|
 | ✅ | API e2e | `asset-cleanup.e2e-spec.ts` | CLEAN: en modo local lista el archivo huérfano y no el referenciado, sin borrar nada |
 | ✅ | API e2e | `asset-cleanup.e2e-spec.ts` | CLEAN: sin credenciales de Cloudinary y sin --local sale con código 1 y un mensaje claro |
+
+<a id="tc-up-10"></a>
+
+### TC-UP-10 · Comprobantes con entrega autenticada
+
+| Módulo | Prioridad | Tipo | Paso de la guía | Estado |
+|---|---|---|---|---|
+| Carga de archivos | Alta | Seguridad | 4.3 | ✅ Aprobado |
+
+**Precondiciones**
+
+- Participante de un reto activo.
+
+**Datos de prueba:** POST /api/upload/sign con payment-proof y activity; comprobante con URL /image/upload/ (Cloudinary)
+
+**Pasos**
+
+1. Pedir ambas firmas.
+2. Enviar un comprobante con una URL pública.
+3. Enviar el comprobante autenticado y revisar la URL guardada.
+
+**Resultado esperado**
+
+- La firma del comprobante incluye type: authenticated y la web lo reenvía tal cual; la de actividad no lleva type.
+- La URL pública se rechaza con 400 "El comprobante debe subirse desde la plataforma".
+- La URL guardada no tiene el segmento s--…--.
+
+**Validación automatizada**
+
+| | Suite | Archivo | Prueba |
+|---|---|---|---|
+| ✅ | Unitaria | `upload.service.spec.ts` | el comprobante firma también type=authenticated y lo devuelve; la actividad no lleva type |
+| ✅ | Unitaria | `upload-policy.spec.ts` | un comprobante acepta PDF |
+| ✅ | Unitaria | `upload-policy.spec.ts` | un comprobante rechaza la URL pública |
+| ✅ | Unitaria | `upload-policy.spec.ts` | un comprobante rechaza la URL autenticada sin firma de entrega |
+| ✅ | Unitaria | `upload-policy.spec.ts` | un comprobante rechaza una firma de entrega vacía |
+| ✅ | Unitaria | `upload-policy.spec.ts` | un comprobante rechaza otra cuenta |
+| ✅ | Unitaria | `upload-policy.spec.ts` | un comprobante rechaza la URL de otro archivo |
+| ✅ | Unitaria | `upload-policy.spec.ts` | un comprobante rechaza una query |
+| ✅ | Unitaria | `upload-policy.spec.ts` | una foto de actividad no cambia de regla: la URL autenticada no vale |
+| ✅ | Unitaria | `upload-policy.spec.ts` | la URL guardada pierde la firma de entrega |
+| ✅ | Unitaria | `upload-policy.spec.ts` | las demás URL se guardan tal cual |
+| ✅ | Unitaria | `challenges.service.spec.ts` | guarda la URL sin la firma de entrega y responde sin URL ni id del comprobante |
+| ✅ | Unitaria | `challenges.service.spec.ts` | rechaza la URL pública de la propia carpeta y no guarda nada |
+| ✅ | Web (unitaria) | `signed-upload.test.ts` | el comprobante reenvía type tal como llegó firmado |
+| ✅ | Web (unitaria) | `signed-upload.test.ts` | una foto de actividad no lleva type |
+
+<a id="tc-up-11"></a>
+
+### TC-UP-11 · Borrado y huérfanos con los dos tipos de entrega
+
+| Módulo | Prioridad | Tipo | Paso de la guía | Estado |
+|---|---|---|---|---|
+| Carga de archivos | Media | Funcional | 8.4 | ✅ Aprobado |
+
+**Precondiciones**
+
+- Comprobantes autenticados y públicos anteriores (Cloudinary).
+
+**Datos de prueba:** deleteAsset; node scripts/cloudinary-orphans.mjs
+
+**Pasos**
+
+1. Borrar un comprobante autenticado, uno público anterior y uno inexistente.
+2. Generar el reporte de huérfanos.
+
+**Resultado esperado**
+
+- El comprobante se borra como authenticated y, si no está, como upload; not_found solo si no está en ninguno.
+- El reporte lista los archivos de los dos tipos de entrega con su tipo; el humo en modo local sigue igual.
+
+**Validación automatizada**
+
+| | Suite | Archivo | Prueba |
+|---|---|---|---|
+| ✅ | Unitaria | `upload.service.spec.ts` | un comprobante se borra como authenticated |
+| ✅ | Unitaria | `upload.service.spec.ts` | un comprobante público anterior se borra al reintentar como upload |
+| ✅ | Unitaria | `upload.service.spec.ts` | un comprobante que no está en ningún tipo no existía, y un error no se reintenta |
+| ✅ | Scripts (node:test) | `cloudinary-assets.test.mjs` | el reporte lista los archivos públicos y autenticados, con su tipo de entrega |
+| ✅ | API e2e | `asset-cleanup.e2e-spec.ts` | CLEAN: en modo local lista el archivo huérfano y no el referenciado, sin borrar nada |
 
 <a id="imp"></a>
 

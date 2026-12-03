@@ -25,8 +25,8 @@ import { selectChallenge } from '../fixtures/ui';
  */
 const MONTH = 2;
 const BRUNO = 'bruno@reto.local';
-const PAYMENT_KEYS = ['paid', 'paidAt', 'amountPaid', 'paymentProofUrl', 'paymentProofCloudinaryId', 'paymentProofUploadedAt'];
-const OWN_KEYS = ['amountPaid', 'joinedAt', 'paid', 'paidAt', 'paymentProofUploadedAt', 'paymentProofUrl', 'paymentStatus'];
+const PAYMENT_KEYS = ['paid', 'paidAt', 'amountPaid', 'hasPaymentProof', 'paymentProofUrl', 'paymentProofCloudinaryId', 'paymentProofUploadedAt'];
+const OWN_KEYS = ['amountPaid', 'hasPaymentProof', 'joinedAt', 'paid', 'paidAt', 'paymentProofUploadedAt', 'paymentStatus'];
 
 let challengeId = '';
 let brunoId = '';
@@ -185,7 +185,8 @@ test.describe('Web del participante', () => {
       await selectChallenge(page, challengeId, '/dashboard');
       const proof = page.locator('section').filter({ hasText: 'Comprobante de pago' });
       await expect(proof).toContainText('Este reto no tiene cuota');
-      await expect(proof.getByRole('button', { name: /comprobante/i })).toHaveCount(0);
+      // El comprobante ya cargado se puede seguir abriendo; lo que no se ofrece es subir otro
+      await expect(proof.getByRole('button', { name: /(subir|reemplazar) comprobante/i })).toHaveCount(0);
     } finally {
       await api('PATCH', `/challenges/${challengeId}`, { token: admin, body: { feePerParticipant: 50 } });
     }

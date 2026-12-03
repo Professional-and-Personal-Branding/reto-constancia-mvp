@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { v2 as cloudinary } from 'cloudinary';
 import { promises as fs } from 'fs';
@@ -64,6 +64,26 @@ describe('UploadService: firma ligada al reto, al usuario y al propósito', () =
     );
   });
 
+  it('el comprobante firma también type=authenticated y lo devuelve; la actividad no lleva type', () => {
+    const svc = new UploadService(config(cloudinaryEnv));
+    svc.onModuleInit();
+    const sig = svc.signUpload(CH, ANA, 'payment-proof');
+    expect(sig.type).toBe('authenticated');
+    expect(sig.uploadUrl).toBe('https://api.cloudinary.com/v1_1/demo/image/upload');
+    expect(sig.signature).toBe(
+      cloudinary.utils.api_sign_request(
+        { allowed_formats: sig.allowedFormats, folder: sig.folder, timestamp: sig.timestamp, type: 'authenticated' },
+        'secret',
+      ),
+    );
+    expect(svc.signUpload(CH, ANA, 'activity')).not.toHaveProperty('type');
+
+    const dev = new UploadService(config({}));
+    dev.onModuleInit();
+    expect(dev.signUpload(CH, ANA, 'payment-proof').type).toBe('authenticated');
+    expect(dev.signUpload(CH, ANA, 'activity')).not.toHaveProperty('type');
+  });
+
   it('el comprobante acepta PDF y respeta UPLOAD_MAX_BYTES', () => {
     const svc = new UploadService(config({ UPLOAD_MAX_BYTES: '5000' }));
     svc.onModuleInit();
@@ -118,6 +138,112 @@ describe('UploadService: firma ligada al reto, al usuario y al propósito', () =
   });
 });
 
+describe('UploadService: acceso a un comprobante (private-payment-proofs)', () => {
+  const PROOF = 'reto-constancia/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/payment-proof/recibo';
+  const STORED = `https://res.cloudinary.com/demo/image/authenticated/v1/${PROOF}.pdf`;
+  const NOW = new Date('2026-12-03T10:00:00Z').getTime();
+  const nowSeconds = NOW / 1000;
+
+  function build(env: Record<string, string | undefined>) {
+    const svc = new UploadService(config(env));
+    svc.onModuleInit();
+    return svc;
+  }
+  beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(NOW));
+  afterEach(() => jest.restoreAllMocks());
+
+  it('un autenticado recibe una descarga firmada de 5 minutos, nunca la URL guardada', () => {
+    const download = jest.spyOn(cloudinary.utils, 'private_download_url');
+    const access = build(cloudinaryEnv).proofAccess(STORED, PROOF);
+    expect(download).toHaveBeenCalledWith(PROOF, 'pdf', {
+      type: 'authenticated',
+      resource_type: 'image',
+      expires_at: nowSeconds + 300,
+    });
+    expect(access.expiresAt).toBe('2026-12-03T10:05:00.000Z');
+    expect(access.url).not.toBe(STORED);
+    const url = new URL(access.url);
+    expect(url.hostname).toBe('api.cloudinary.com');
+    expect(url.searchParams.get('type')).toBe('authenticated');
+    expect(url.searchParams.get('expires_at')).toBe(String(nowSeconds + 300));
+    expect(url.searchParams.get('attachment')).toBeNull();
+    expect(access.url).not.toContain('secret');
+  });
+
+  it('un público anterior o una URL externa se devuelven tal cual y sin vencimiento', () => {
+    const svc = build(cloudinaryEnv);
+    for (const url of [`https://res.cloudinary.com/demo/image/upload/v1/${PROOF}.pdf`, 'https://placehold.co/600x400.png']) {
+      expect(svc.proofAccess(url, PROOF)).toEqual({ url, expiresAt: null });
+    }
+  });
+
+  describe('enlace local', () => {
+    const stored = `http://localhost:3000/uploads/${PROOF}.pdf`;
+    const parts = (svc: UploadService) => {
+      const access = svc.proofAccess(stored, PROOF);
+      return { access, query: new URL(access.url).searchParams, url: new URL(access.url) };
+    };
+    const read = (svc: UploadService, query: URLSearchParams) =>
+      svc.readLocalProof(query.get('id'), query.get('exp'), query.get('sig'));
+    beforeEach(() => {
+      jest.spyOn(fs, 'readdir').mockResolvedValue(['recibo.pdf'] as never);
+      jest.spyOn(fs, 'readFile').mockResolvedValue(Buffer.from('pdf') as never);
+    });
+
+    it('firma el archivo propio y lo sirve con su tipo de contenido', async () => {
+      const svc = build({});
+      const { access, query, url } = parts(svc);
+      expect(url.pathname).toBe('/api/upload/local/file');
+      expect(query.get('id')).toBe(PROOF);
+      expect(query.get('exp')).toBe(String(nowSeconds + 300));
+      expect(access.expiresAt).toBe('2026-12-03T10:05:00.000Z');
+      await expect(read(svc, query)).resolves.toEqual({ content: Buffer.from('pdf'), contentType: 'application/pdf' });
+    });
+
+    it('vencido o alterado responde 403 Enlace vencido o no válido', async () => {
+      const svc = build({});
+      const { query } = parts(svc);
+      const id = query.get('id')!;
+      const exp = query.get('exp')!;
+      const sig = query.get('sig')!;
+      const flipped = `${sig.startsWith('0') ? '1' : '0'}${sig.slice(1)}`;
+      for (const [a, b, c] of [
+        [id, exp, flipped],
+        [id, String(Number(exp) + 60), sig],
+        [`${id}2`, exp, sig],
+        [id, exp, 'abc'],
+        [id, exp, undefined],
+        [undefined, undefined, undefined],
+      ]) {
+        await expect(svc.readLocalProof(a, b, c)).rejects.toThrow('Enlace vencido o no válido');
+      }
+      jest.spyOn(Date, 'now').mockReturnValue(NOW + 301_000);
+      await expect(read(svc, query)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('la clave es propia de cada arranque: otro proceso no acepta el enlace', async () => {
+      const { query } = parts(build({}));
+      await expect(read(build({}), query)).rejects.toThrow('Enlace vencido o no válido');
+    });
+
+    it('un archivo que ya no está responde 404 y nunca se sale de la carpeta de subidas', async () => {
+      const svc = build({});
+      jest.spyOn(fs, 'readdir').mockResolvedValueOnce([] as never);
+      await expect(read(svc, parts(svc).query)).rejects.toBeInstanceOf(NotFoundException);
+      const outside = svc.proofAccess(stored, '../../etc/passwd');
+      await expect(read(svc, new URL(outside.url).searchParams)).rejects.toThrow('fuera de la carpeta de subidas');
+    });
+
+    it('fuera del modo local el enlace no existe (404), también en producción sin Cloudinary', async () => {
+      const { query } = parts(build({}));
+      for (const svc of [build(cloudinaryEnv), build({ NODE_ENV: 'production' })]) {
+        await expect(read(svc, query)).rejects.toBeInstanceOf(NotFoundException);
+      }
+      expect(build({ NODE_ENV: 'production' }).proofAccess(stored, PROOF)).toEqual({ url: stored, expiresAt: null });
+    });
+  });
+});
+
 describe('UploadService: borrado y limpieza (upload-asset-cleanup)', () => {
   const ID = 'reto-constancia/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/activity/foto';
   afterEach(() => jest.restoreAllMocks());
@@ -132,13 +258,43 @@ describe('UploadService: borrado y limpieza (upload-asset-cleanup)', () => {
       const destroy = jest.spyOn(cloudinary.uploader, 'destroy');
       destroy.mockResolvedValueOnce({ result: 'ok' });
       await expect(cloud().deleteAsset(ID)).resolves.toBe('deleted');
-      expect(destroy).toHaveBeenCalledWith(ID, { resource_type: 'image', invalidate: true });
+      expect(destroy).toHaveBeenCalledWith(ID, { resource_type: 'image', type: 'upload', invalidate: true });
       destroy.mockResolvedValueOnce({ result: 'not found' });
       await expect(cloud().deleteAsset(ID)).resolves.toBe('not_found');
       destroy.mockResolvedValueOnce({ result: 'error' });
       await expect(cloud().deleteAsset(ID)).rejects.toThrow('destroy respondió error');
       destroy.mockRejectedValueOnce(new Error('red caída'));
       await expect(cloud().deleteAsset(ID)).rejects.toThrow('red caída');
+    });
+
+    const PROOF = ID.replace('/activity/', '/payment-proof/');
+    const asType = (type: string) => ({ resource_type: 'image', type, invalidate: true });
+
+    it('un comprobante se borra como authenticated', async () => {
+      const destroy = jest.spyOn(cloudinary.uploader, 'destroy').mockResolvedValue({ result: 'ok' });
+      await expect(cloud().deleteAsset(PROOF)).resolves.toBe('deleted');
+      expect(destroy.mock.calls).toEqual([[PROOF, asType('authenticated')]]);
+    });
+
+    it('un comprobante público anterior se borra al reintentar como upload', async () => {
+      const destroy = jest.spyOn(cloudinary.uploader, 'destroy');
+      destroy.mockResolvedValueOnce({ result: 'not found' }).mockResolvedValueOnce({ result: 'ok' });
+      await expect(cloud().deleteAsset(PROOF)).resolves.toBe('deleted');
+      expect(destroy.mock.calls).toEqual([
+        [PROOF, asType('authenticated')],
+        [PROOF, asType('upload')],
+      ]);
+    });
+
+    it('un comprobante que no está en ningún tipo no existía, y un error no se reintenta', async () => {
+      const destroy = jest.spyOn(cloudinary.uploader, 'destroy');
+      destroy.mockResolvedValue({ result: 'not found' });
+      await expect(cloud().deleteAsset(PROOF)).resolves.toBe('not_found');
+      expect(destroy).toHaveBeenCalledTimes(2);
+      destroy.mockReset();
+      destroy.mockResolvedValue({ result: 'error' });
+      await expect(cloud().deleteAsset(PROOF)).rejects.toThrow('destroy respondió error');
+      expect(destroy).toHaveBeenCalledTimes(1);
     });
   });
 

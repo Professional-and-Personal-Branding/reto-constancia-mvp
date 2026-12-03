@@ -1,4 +1,5 @@
 import { api, ApiError, getTokens } from './api';
+import { signedUploadFields } from './signed-upload';
 import type { CloudinarySignature, UploadPurpose } from './types';
 import { sizeMessage, storageErrorMessage } from './upload-errors';
 
@@ -23,7 +24,8 @@ function apiMessage(e: unknown): string | null {
 /**
  * Sube un archivo directo a Cloudinary (o al simulador local) con una firma del backend.
  * La carpeta la decide el servidor según el reto y el propósito (spec upload-guardrails).
- * Devuelve la URL pública y el public_id para guardarlos en la actividad o el comprobante.
+ * Devuelve la URL y el public_id para guardarlos en la actividad o el comprobante (la URL de un
+ * comprobante es de entrega autenticada: no se usa para mostrarlo).
  */
 export async function uploadToCloudinary(
   file: File,
@@ -45,12 +47,7 @@ export async function uploadToCloudinary(
 
   const form = new FormData();
   form.append('file', file);
-  form.append('api_key', sig.apiKey);
-  form.append('timestamp', String(sig.timestamp));
-  form.append('signature', sig.signature);
-  form.append('folder', sig.folder);
-  // Tal cual llegó: si cambia, Cloudinary rechaza la firma
-  form.append('allowed_formats', sig.allowedFormats);
+  for (const [name, value] of signedUploadFields(sig)) form.append(name, value);
 
   // El simulador local vive en nuestra propia API y exige sesión; a Cloudinary jamás
   // se le envía el token del usuario.

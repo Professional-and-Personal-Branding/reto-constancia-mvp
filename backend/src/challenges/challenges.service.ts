@@ -12,7 +12,9 @@ import { CreateChallengeDto } from './dto/create-challenge.dto';
 import { UpdateChallengeDto } from './dto/update-challenge.dto';
 import { MarkPaymentDto } from './dto/mark-payment.dto';
 import { PaymentProofDto } from './dto/payment-proof.dto';
-import { UploadService } from '../upload/upload.service';
+import { ProofAccess, UploadService } from '../upload/upload.service';
+import { canonicalProofUrl } from '../upload/upload-policy';
+import { toAdminParticipantRow } from './privacy';
 import { CLOSER_TX, LockMode, lockChallenge, withChallengeLock } from './challenge-lock';
 import { ResultsService } from './results.service';
 import type { ParticipantRanking } from './results.service';
@@ -225,7 +227,10 @@ export class ChallengesService {
   }
 
   async update(id: string, dto: UpdateChallengeDto): Promise<Challenge> {
-    let current: Challenge = await this.findOne(id);
+    // Sin las inscripciones: la respuesta de un cambio sin efecto no las lleva
+    const { participants, ...found } = await this.findOne(id);
+    void participants;
+    let current: Challenge = found;
     // Activar vía PATCH pasa por las mismas reglas de ciclo de vida que POST :id/activate
     if (dto.status === ChallengeStatus.ACTIVE) {
       current = await this.activate(id);
@@ -320,12 +325,13 @@ export class ChallengesService {
     }
 
     try {
-      return await this.writeWhileOpen(challengeId, (tx) =>
+      const created = await this.writeWhileOpen(challengeId, (tx) =>
         tx.challengeParticipant.create({
           data: { challengeId, userId },
           include: { user: { select: { id: true, name: true, email: true } } },
         }),
       );
+      return toAdminParticipantRow(created);
     } catch (e) {
       if (
         e instanceof Prisma.PrismaClientKnownRequestError &&
@@ -545,7 +551,7 @@ export class ChallengesService {
     if (dto.paid) {
       amountPaid = dto.amountPaid !== undefined ? dto.amountPaid : Number(challenge.feePerParticipant);
     }
-    return this.writeWhileOpen(challengeId, (tx) => tx.challengeParticipant.update({
+    const updated = await this.writeWhileOpen(challengeId, (tx) => tx.challengeParticipant.update({
       where: { challengeId_userId: { challengeId, userId } },
       data: {
         paid: dto.paid,
@@ -555,6 +561,7 @@ export class ChallengesService {
       },
       include: { user: { select: { id: true, name: true, email: true } } },
     }));
+    return toAdminParticipantRow(updated);
   }
 
   async uploadPaymentProof(
@@ -575,7 +582,8 @@ export class ChallengesService {
       const saved = await tx.challengeParticipant.update({
         where: { challengeId_userId: { challengeId, userId } },
         data: {
-          paymentProofUrl: dto.paymentProofUrl,
+          // Sin la firma de entrega: ningún valor guardado abre el archivo (spec challenge-finance)
+          paymentProofUrl: canonicalProofUrl(dto.paymentProofUrl),
           paymentProofCloudinaryId: dto.paymentProofCloudinaryId,
           paymentProofUploadedAt: new Date(),
         },
@@ -588,7 +596,38 @@ export class ChallengesService {
     if (this.uploads.deleteReplacedProofs && previousId && previousId !== dto.paymentProofCloudinaryId) {
       void this.uploads.deleteAssetsLater([previousId]);
     }
-    return updated;
+    return toAdminParticipantRow(updated);
+  }
+
+  /** Enlace al comprobante propio (spec challenge-finance), en cualquier estado del reto. */
+  async myPaymentProof(challengeId: string, userId: string): Promise<ProofAccess> {
+    const row = await this.proofRow(challengeId, userId);
+    if (!row) throw new ForbiddenException('No participas en este reto');
+    return this.proofLink(row);
+  }
+
+  /** Enlace al comprobante de un participante; la ruta que lo usa es solo para el admin. */
+  async participantPaymentProof(challengeId: string, userId: string): Promise<ProofAccess> {
+    return this.proofLink(await this.proofRow(challengeId, userId));
+  }
+
+  private async proofRow(challengeId: string, userId: string) {
+    const challenge = await this.prisma.challenge.findUnique({
+      where: { id: challengeId },
+      select: { id: true },
+    });
+    if (!challenge) throw new NotFoundException('Reto no encontrado');
+    return this.prisma.challengeParticipant.findUnique({
+      where: { challengeId_userId: { challengeId, userId } },
+      select: { paymentProofUrl: true, paymentProofCloudinaryId: true },
+    });
+  }
+
+  private proofLink(
+    row: { paymentProofUrl: string | null; paymentProofCloudinaryId: string | null } | null,
+  ): ProofAccess {
+    if (!row?.paymentProofUrl) throw new NotFoundException('No hay comprobante cargado');
+    return this.uploads.proofAccess(row.paymentProofUrl, row.paymentProofCloudinaryId);
   }
 
   /**
@@ -842,8 +881,8 @@ export class ChallengesService {
     });
   }
 
-  listParticipants(challengeId: string) {
-    return this.prisma.challengeParticipant.findMany({
+  async listParticipants(challengeId: string) {
+    const rows = await this.prisma.challengeParticipant.findMany({
       where: { challengeId },
       include: {
         user: {
@@ -852,6 +891,7 @@ export class ChallengesService {
       },
       orderBy: { joinedAt: 'asc' },
     });
+    return rows.map(toAdminParticipantRow);
   }
 
   // ----- Helpers -----

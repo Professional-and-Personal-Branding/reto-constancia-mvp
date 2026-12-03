@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useActiveChallenge } from '@/lib/use-active-challenge';
 import { BulkPaymentDialog } from '@/components/bulk-payment-dialog';
+import { PaymentProofLink } from '@/components/payment-proof-link';
 import {
   amountOwed,
   applyParticipantFilter,
@@ -529,15 +530,12 @@ function ParticipantRow({
             </span>
           </p>
         )}
-        {p.paymentProofUrl && (
-          <a
-            href={p.paymentProofUrl}
-            target="_blank"
-            rel="noopener noreferrer"
+        {p.hasPaymentProof && (
+          <PaymentProofLink
+            path={`/challenges/${p.challengeId}/participants/${p.userId}/payment-proof`}
+            label="Ver comprobante de pago"
             className="text-xs text-accent hover:underline"
-          >
-            Ver comprobante de pago
-          </a>
+          />
         )}
       </div>
       <div className="flex items-center gap-3">

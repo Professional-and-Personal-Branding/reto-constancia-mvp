@@ -70,7 +70,7 @@ describe('enrollMany (regla de inscripción compartida)', () => {
     expect(data.map((d) => d.userId)).toEqual([U(1), U(2)]);
     for (const d of data) {
       expect(d.challengeId).toBe('reto-1');
-      for (const key of ['paid', 'paidAt', 'amountPaid', 'paymentProofUrl', 'paymentProofCloudinaryId']) {
+      for (const key of ['paid', 'paidAt', 'amountPaid', 'hasPaymentProof', 'paymentProofUrl', 'paymentProofCloudinaryId']) {
         expect(d).not.toHaveProperty(key);
       }
     }
