@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ActivityStatus, ChallengeStatus, ExerciseType, PhotoType, UserRole } from '@prisma/client';
 
 import { ActivitiesService } from './activities.service';
@@ -6,6 +7,7 @@ import { assessHeartRate } from './heart-rate-rule';
 import { ChallengesService } from '../challenges/challenges.service';
 import { ResultsService } from '../challenges/results.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { UploadService } from '../upload/upload.service';
 import { CreateActivityDto } from './dto/create-activity.dto';
 import { localUploads, ownedAsset } from '../../test/helpers/assets';
 import { withLocks } from '../../test/helpers/prisma-lock';
@@ -58,6 +60,91 @@ function service(prisma: PrismaService) {
   const uploads = localUploads();
   return new ActivitiesService(prisma, new ChallengesService(prisma, uploads, new ResultsService(prisma)), uploads);
 }
+
+describe('privacidad de las fotos (private-activity-photos)', () => {
+  const CLOUD = 'https://res.cloudinary.com/demo/image';
+  const photoId = (name: string) => ownedAsset({ challengeId: 'c1', userId: 'u1', name }).cloudinaryId;
+  const open = { ...activityPhoto, id: 'ph1' };
+  const hidden = {
+    id: 'ph2',
+    url: activityPhoto.url.replace('/uploads/', '/uploads/_private/').replace('/a.png', '/hr.png'),
+    cloudinaryId: photoId('hr'),
+    type: PhotoType.HEART_RATE,
+  };
+  const imported = { id: 'ph3', url: 'https://example.com/i.png', cloudinaryId: 'import/u1/x', type: PhotoType.METRICS };
+  const stored = { id: 'act1', userId: 'u1', challengeId: 'c1', challenge, photos: [open, hidden, imported] };
+
+  it('guarda una foto autenticada sin su firma de entrega', async () => {
+    const { prisma, create } = buildPrisma();
+    const env: Record<string, string> = {
+      CLOUDINARY_CLOUD_NAME: 'demo',
+      CLOUDINARY_API_KEY: 'key',
+      CLOUDINARY_API_SECRET: 'secret',
+    };
+    const uploads = new UploadService({ get: (k: string, f?: unknown) => env[k] ?? f } as unknown as ConfigService);
+    uploads.onModuleInit();
+    const svc = new ActivitiesService(prisma, new ChallengesService(prisma, uploads, new ResultsService(prisma)), uploads);
+    const main = photoId('a');
+    const hr = photoId('hr');
+    await svc.create(
+      'u1',
+      baseDto({
+        heartRateMinutes: 25,
+        photos: [
+          { url: `${CLOUD}/upload/v1/${main}.jpg`, cloudinaryId: main, type: PhotoType.ACTIVITY },
+          { url: `${CLOUD}/authenticated/s--AbC_1--/v1/${hr}.jpg`, cloudinaryId: hr, type: PhotoType.HEART_RATE },
+        ],
+      }),
+    );
+    const data = create.mock.calls[0][0].data as { photos: { create: { url: string }[] } };
+    expect(data.photos.create.map((p) => p.url)).toEqual([
+      `${CLOUD}/upload/v1/${main}.jpg`,
+      `${CLOUD}/authenticated/v1/${hr}.jpg`,
+    ]);
+  });
+
+  it('cada foto sale con isPrivate y thumbUrl, y conserva sus campos', async () => {
+    const { prisma } = buildPrisma({ activity: stored, many: [stored] });
+    for (const activity of [await service(prisma).findOne('act1'), (await service(prisma).findMine('u1'))[0]]) {
+      const [a, b, c] = (activity as unknown as { photos: Record<string, unknown>[] }).photos;
+      expect(a).toEqual({ ...open, isPrivate: false, thumbUrl: open.url });
+      expect(b).toMatchObject({ ...hidden, isPrivate: true });
+      expect(String(b.thumbUrl)).toContain('/api/upload/photo?');
+      expect(c).toEqual({ ...imported, isPrivate: false, thumbUrl: imported.url });
+    }
+  });
+
+  it('el enlace de vista lo reciben el dueño y el admin; la privada vence y las demás no', async () => {
+    const svc = service(buildPrisma({ activity: stored }).prisma);
+    for (const [user, role] of [
+      ['u1', UserRole.PARTICIPANT],
+      ['admin', UserRole.ADMIN],
+    ] as const) {
+      const link = await svc.photoLink('act1', 'ph2', user, role);
+      expect(link.url).toContain('variant=view');
+      expect(link.expiresAt).not.toBeNull();
+    }
+    await expect(svc.photoLink('act1', 'ph1', 'u1', UserRole.PARTICIPANT)).resolves.toEqual({
+      url: open.url,
+      expiresAt: null,
+    });
+    await expect(svc.photoLink('act1', 'ph3', 'u1', UserRole.PARTICIPANT)).resolves.toEqual({
+      url: imported.url,
+      expiresAt: null,
+    });
+  });
+
+  it('el enlace de vista responde 403 a otro participante y 404 a una foto o actividad que no está', async () => {
+    const svc = service(buildPrisma({ activity: stored }).prisma);
+    await expect(svc.photoLink('act1', 'ph2', 'u2', UserRole.PARTICIPANT)).rejects.toThrow(
+      'No puedes ver esta actividad',
+    );
+    await expect(svc.photoLink('act1', 'otra', 'u1', UserRole.PARTICIPANT)).rejects.toThrow('Foto no encontrada');
+    await expect(
+      service(buildPrisma().prisma).photoLink('nada', 'ph1', 'u1', UserRole.ADMIN),
+    ).rejects.toThrow('Actividad no encontrada');
+  });
+});
 
 describe('assessHeartRate (regla pura)', () => {
   const rule = { minHeartRateMinutes: 20 };

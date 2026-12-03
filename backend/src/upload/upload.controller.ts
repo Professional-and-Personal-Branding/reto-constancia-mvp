@@ -11,6 +11,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { pipeline, Readable } from 'stream';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
@@ -23,7 +24,7 @@ import { Throttle } from '@nestjs/throttler';
 
 import { UploadService } from './upload.service';
 import { SignUploadDto } from './dto/sign-upload.dto';
-import { UploadPurpose } from './upload-policy';
+import { PHOTO_ROUTE_LIMIT, UploadPurpose } from './upload-policy';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload } from '../auth/auth.service';
@@ -59,7 +60,7 @@ export class UploadController {
   @ApiResponse({ status: 429, description: 'Demasiadas firmas en un minuto' })
   async sign(@Body() dto: SignUploadDto, @CurrentUser() user: JwtPayload) {
     await this.assertCanUpload(dto.challengeId, user.sub, dto.purpose);
-    return this.upload.signUpload(dto.challengeId, user.sub, dto.purpose);
+    return this.upload.signUpload(dto.challengeId, user.sub, dto.purpose, dto.visibility);
   }
 
   /** Sin sesión a propósito: el enlace firmado se abre en una pestaña nueva. */
@@ -87,6 +88,40 @@ export class UploadController {
     res.send(file.content);
   }
 
+  /** Sin sesión a propósito: la cargan `<img>` y una pestaña nueva. */
+  @Get('photo')
+  // Límite propio: el global (100 por minuto) cortaría una cola de validación completa
+  @Throttle({ default: { limit: PHOTO_ROUTE_LIMIT, ttl: 60_000 } })
+  @ApiOperation({
+    summary:
+      'Sirve una foto privada (miniatura o tamaño de vista) con un enlace firmado que vence (lo entregan las rutas de actividades)',
+  })
+  @ApiResponse({ status: 403, description: 'Enlace vencido o no válido' })
+  @ApiResponse({ status: 404, description: 'Foto no encontrada' })
+  @ApiResponse({ status: 502, description: 'No se pudo cargar la foto' })
+  async photo(
+    @Query('id') id: unknown,
+    @Query('variant') variant: unknown,
+    @Query('exp') exp: unknown,
+    @Query('sig') sig: unknown,
+    @Res() res: Response,
+  ) {
+    const file = await this.upload.readPrivatePhoto(id, variant, exp, sig);
+    res.set({
+      'Content-Type': file.contentType,
+      'Content-Disposition': 'inline',
+      'Cache-Control': `private, max-age=${file.maxAge}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': 'sandbox',
+    });
+    if (file.content instanceof Readable) {
+      // Un corte a mitad de camino cierra la respuesta: ya no hay estado que cambiar
+      pipeline(file.content, res, () => undefined);
+      return;
+    }
+    res.send(file.content);
+  }
+
   @Post('local')
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
@@ -100,6 +135,7 @@ export class UploadController {
     @CurrentUser() user: JwtPayload,
     @UploadedFile() file?: Express.Multer.File,
     @Body('folder') folder?: string,
+    @Body('type') type?: string,
   ) {
     if (!this.upload.isLocalMode) {
       throw new BadRequestException(
@@ -109,6 +145,6 @@ export class UploadController {
     if (!file) throw new BadRequestException('Archivo requerido (campo "file")');
     const parsed = this.upload.parseLocalFolder(folder, user.sub);
     await this.assertCanUpload(parsed.challengeId, user.sub, parsed.purpose);
-    return this.upload.saveLocal(file, folder as string, parsed.purpose);
+    return this.upload.saveLocal(file, folder as string, parsed.purpose, type);
   }
 }

@@ -124,6 +124,36 @@ describe('ActivitiesService.resubmit (reenviar una actividad rechazada)', () => 
     expect(later.mock.invocationCallOrder[0]).toBeGreaterThan(update.mock.invocationCallOrder[0]);
   });
 
+  it('una foto privada se conserva y reetiqueta sin cambiar su URL, llegue o no con firma de entrega', async () => {
+    const url = storedActivity.url.replace('/uploads/', '/uploads/_private/');
+    const { svc, update, owned } = build({ ...rejected, photos: [{ ...storedActivity, url }] });
+    await svc.resubmit(
+      'act1',
+      'u1',
+      body({ photos: [{ ...keptActivity, url, type: PhotoType.HEART_RATE }, newActivity] }),
+    );
+    // La conservada no se revisa de nuevo ni se vuelve a crear
+    expect(owned).toHaveBeenCalledTimes(1);
+    const photos = (update.mock.calls[0][0].data as { photos: Record<string, unknown> }).photos;
+    expect(photos.deleteMany).toBeUndefined();
+    expect(photos.update).toEqual([{ where: { id: 'ph1' }, data: { type: PhotoType.HEART_RATE } }]);
+
+    // Guardada sin firma (forma canónica) y reenviada con ella: sigue siendo la misma foto
+    const id = storedActivity.cloudinaryId;
+    const saved = `https://res.cloudinary.com/demo/image/authenticated/v1/${id}.jpg`;
+    const cloud = build({ ...rejected, photos: [{ ...storedActivity, url: saved }] });
+    await cloud.svc.resubmit(
+      'act1',
+      'u1',
+      body({
+        photos: [{ ...keptActivity, url: saved.replace('/authenticated/', '/authenticated/s--AbC--/') }, newHr],
+      }),
+    );
+    const kept = (cloud.update.mock.calls[0][0].data as { photos: Record<string, unknown> }).photos;
+    expect(kept.deleteMany).toBeUndefined();
+    expect(kept.update).toEqual([]);
+  });
+
   it('si el reenvío falla no cambia ni libera ninguna foto', async () => {
     const { svc, update, later } = build({ ...rejected, photos: [storedActivity, storedOther] });
     await expect(svc.resubmit('act1', 'u1', body({ heartRateMinutes: 15 }))).rejects.toThrow(/20/);

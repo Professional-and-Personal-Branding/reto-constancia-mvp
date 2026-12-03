@@ -13,7 +13,7 @@ import { UpdateChallengeDto } from './dto/update-challenge.dto';
 import { MarkPaymentDto } from './dto/mark-payment.dto';
 import { PaymentProofDto } from './dto/payment-proof.dto';
 import { ProofAccess, UploadService } from '../upload/upload.service';
-import { canonicalProofUrl } from '../upload/upload-policy';
+import { canonicalDeliveryUrl } from '../upload/upload-policy';
 import { toAdminParticipantRow } from './privacy';
 import { CLOSER_TX, LockMode, lockChallenge, withChallengeLock } from './challenge-lock';
 import { ResultsService } from './results.service';
@@ -583,7 +583,7 @@ export class ChallengesService {
         where: { challengeId_userId: { challengeId, userId } },
         data: {
           // Sin la firma de entrega: ningún valor guardado abre el archivo (spec challenge-finance)
-          paymentProofUrl: canonicalProofUrl(dto.paymentProofUrl),
+          paymentProofUrl: canonicalDeliveryUrl(dto.paymentProofUrl),
           paymentProofCloudinaryId: dto.paymentProofCloudinaryId,
           paymentProofUploadedAt: new Date(),
         },
