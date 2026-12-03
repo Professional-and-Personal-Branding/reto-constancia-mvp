@@ -6,16 +6,17 @@ import {
   myParticipation,
   projectChallengeForViewer,
   projectResultsForViewer,
+  toAdminParticipantRow,
 } from './privacy';
 import type { ChallengeResults, ParticipantRanking } from './results.service';
 
 const OWN_KEYS = [
   'amountPaid',
+  'hasPaymentProof',
   'joinedAt',
   'paid',
   'paidAt',
   'paymentProofUploadedAt',
-  'paymentProofUrl',
   'paymentStatus',
 ];
 const RANK_KEYS = [
@@ -103,13 +104,16 @@ function results(): ChallengeResults {
 }
 
 describe('myParticipation', () => {
-  it('devuelve los seis campos propios más paymentStatus, sin el id de Cloudinary', () => {
+  it('devuelve los seis campos propios más paymentStatus, sin la URL ni el id del comprobante', () => {
     const c = challenge(true);
     const me = myParticipation(c.participants, 'ana', c.feePerParticipant);
     expect(Object.keys(me!).sort()).toEqual(OWN_KEYS);
-    expect(me!.paymentProofUrl).toBe('https://cdn/ana.jpg');
+    expect(me!.hasPaymentProof).toBe(true);
     expect(me!.paymentStatus).toBe('paid');
+    expect(me).not.toHaveProperty('paymentProofUrl');
     expect(me).not.toHaveProperty('paymentProofCloudinaryId');
+    expect(JSON.stringify(me)).not.toContain('cdn/');
+    expect(myParticipation(c.participants, 'bruno', c.feePerParticipant)!.hasPaymentProof).toBe(false);
   });
 
   it('paymentStatus: pending, in_review, partial y paid según el pago propio', () => {
@@ -136,10 +140,20 @@ describe('myParticipation', () => {
 });
 
 describe('projectChallengeForViewer', () => {
-  it('admin: participants intactos más me', () => {
+  it('admin: las filas completas con hasPaymentProof, sin URL ni id del comprobante, más me', () => {
     const input = challenge(false);
     const out = projectChallengeForViewer(input, admin);
-    expect('participants' in out && out.participants).toEqual(input.participants);
+    const rows = out.participants!;
+    expect(rows).toEqual(input.participants.map(toAdminParticipantRow));
+    expect(rows.map((r) => r.hasPaymentProof)).toEqual([true, false]);
+    expect(rows[0].user.email).toBe('ana@x');
+    expect(rows[0].paid).toBe(true);
+    for (const r of rows) {
+      expect(r).not.toHaveProperty('paymentProofUrl');
+      expect(r).not.toHaveProperty('paymentProofCloudinaryId');
+    }
+    expect(JSON.stringify(out)).not.toContain('payments/');
+    expect(JSON.stringify(out)).not.toContain('cdn/');
     expect(out.me).toBeNull();
     expect(out.isParticipant).toBe(false);
   });

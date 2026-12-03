@@ -3,6 +3,107 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 Versionado [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+## [1.16.0] — 2026-12-03
+
+**Esta versión no trae migraciones** (el esquema es el de la 1.15.0; no hay respaldo previo obligatorio más allá del habitual). Es la primera con servicio único (API y web en un contenedor). Para volver a la 1.15.0 se redespliega la 1.15.0 conservando el esquema (no hay nada que revertir). **Desde el servicio único, volver a la 1.15.0 o anterior exige crear el segundo servicio (la web) del Apéndice A de `docs/runbook-despliegue.md`**, porque esas versiones no tienen el supervisor (`npm run build` / `npm start`); la alternativa es corregir hacia adelante con un PR.
+
+**Pendiente fuera de esta release:** el cambio de OpenSpec `single-service-deploy` NO se archiva aquí; sus tareas 0.2 y 5.5 dependen de la fase 1 del trial de Seenode (a cargo del owner) y se archiva en la release siguiente.
+
+**Comprobantes y fotos privadas: cambia el contrato de la API**, así que API y web se despliegan juntas (con el servicio único es automático). Tampoco traen migraciones, dependencias ni variables nuevas. Para volver atrás se redespliega solo el código, sin restaurar nada: lo subido como privado con esta versión no se abre desde la web anterior (se recupera al volver a desplegarla). Antes del primer despliegue y de los primeros archivos reales: los dos conteos y las verificaciones V6 a V16 de `docs/runbook-despliegue.md`, pendientes en la cuenta real.
+
+### Seguridad
+
+- Fotos de actividad privadas. Al subir cada foto el participante elige si es privada; viene privada,
+  también las capturas de frecuencia cardíaca. Las privadas se suben a Cloudinary con entrega
+  `authenticated` y dos derivadas (miniatura y tamaño de vista), la base guarda la URL sin la firma de
+  entrega y solo se abren con enlaces de la API que vencen (10 minutos las miniaturas, 5 la vista). La
+  «No privada» conserva un enlace permanente, con advertencia al elegirla; dentro de la plataforma
+  cualquier foto la ven solo su dueño y los administradores. La privacidad no se cambia después: se
+  vuelve a subir la foto. Rutas nuevas: `GET /upload/photo` y
+  `GET /activities/:id/photos/:photoId/link`. La cola de validación muestra miniaturas, el botón
+  «Ver foto» y la insignia «No privada».
+- **Cambia el contrato de la API** (API y web se despliegan juntas): `POST /upload/sign` acepta
+  `visibility` (`private` por omisión; `public` solo para fotos) y devuelve `type` y `eager` para las
+  privadas; cada foto trae `isPrivate` y `thumbUrl`. Sin migraciones, sin dependencias nuevas y sin
+  variables nuevas. Las fotos subidas antes quedan como no privadas y las importadas no cambian.
+  Antes del primer despliegue y de la primera foto real: el conteo de fotos públicas y las
+  verificaciones V10 a V16 del runbook. Al volver atrás, las fotos privadas subidas con esta versión
+  no se ven en la web hasta desplegarla de nuevo.
+- Comprobantes de pago privados. Antes, quien obtenía el enlace de un comprobante podía abrirlo para
+  siempre y sin iniciar sesión. Ahora se suben a Cloudinary con entrega `authenticated`, la base guarda
+  la URL sin la firma de entrega y se abren solo con un enlace que vence a los 5 minutos, pedido por su
+  dueño o por un administrador (`GET /challenges/:id/participants/me/payment-proof` y
+  `.../participants/:userId/payment-proof`). En modo local `/uploads` deja de servir los comprobantes.
+  La web abre el enlace en una pestaña nueva sin `opener`. El borrado y el reporte de huérfanos
+  contemplan los dos tipos de entrega.
+- **Cambia el contrato de la API** (API y web se despliegan juntas): `me` y las filas de inscritos del
+  admin traen `hasPaymentProof` en lugar de `paymentProofUrl` (y ya no `paymentProofCloudinaryId`),
+  también en las respuestas al subir un comprobante, marcar un pago o inscribir a alguien, y un cambio
+  de reto sin efecto ya no devuelve los inscritos. Un comprobante nuevo con URL pública se rechaza.
+- Sin migraciones, sin dependencias nuevas y sin variables nuevas. Las fotos de actividad no cambian.
+  Antes del primer despliegue y del primer comprobante real: el conteo de comprobantes públicos y las
+  verificaciones V6 a V9 del runbook. Al volver atrás, los comprobantes subidos con esta versión no se
+  abren desde la web hasta desplegarla de nuevo.
+
+### Agregado
+
+- Publicación de la imagen de release en GHCR (workflow `publish-image.yml`, separado de la CI): al
+  empujar el tag `vX.Y.Z` (o a mano, solo con `sha-<commit>`) construye `Dockerfile.single-service`
+  para `linux/amd64`, la analiza con Trivy (bloquea CRITICAL con corrección disponible) y la publica en
+  `ghcr.io/<organización>/reto-constancia`, sin `latest` y sin sobrescribir etiquetas. El digest queda
+  en el resumen de la corrida. Sin migraciones, sin dependencias de la aplicación y sin variables nuevas.
+- Servicio único (API y web en un contenedor, para un Web Service de Seenode; no hay migración ni
+  dependencias nuevas y el despliegue en dos servicios sigue funcionando igual): `scripts/start-prod.mjs`
+  (supervisor: migra, arranca la API en loopback, espera `/api/health`, arranca la web y termina todo si un
+  proceso muere), `scripts/build-prod.mjs` (build secuencial con memoria acotada), `package.json` en la
+  raíz (solo `build` y `start`, sin dependencias), `Dockerfile.single-service` y `.dockerignore` para
+  reproducirlo en local, y `scripts/single-service-smoke.mjs <url>` (prueba de humo). La web reenvía
+  `/api/*` a la API cuando se compila con `API_INTERNAL_URL` y envía cabeceras de seguridad (HSTS, anti-
+  framing, nosniff, Referrer-Policy y una CSP limitada a `frame-ancestors`/`base-uri`/`object-src`/
+  `form-action`) sin `X-Powered-By`. Variables nuevas, todas opcionales: `HOST` (interfaz de la API),
+  `API_INTERNAL_URL` (web, al compilar), `API_PORT`, `API_MAX_OLD_SPACE_MB`, `WEB_MAX_OLD_SPACE_MB`
+  y `BUILD_MAX_OLD_SPACE_MB`. El supervisor usa `TRUST_PROXY=1` si no está definida (el proxy de Next no añade su salto a `X-Forwarded-For`) y avisa si
+  `DATABASE_URL` no trae `connection_limit`. La batería pasa a 14 pasos (pruebas de `scripts/lib/`). Casos
+  TC-HEALTH-07/08 y TC-SEC-15/16. Las guías de despliegue se actualizan en un PR aparte.
+- `scripts/single-service-smoke.mjs --skip-limit`: omite los tres casos del límite de login (detrás del
+  borde real de Seenode todas las peticiones salen de la misma IP y el caso "otro cliente" fallaba,
+  dejando la IP en 429 un minuto). El resumen indica cuántas comprobaciones se omitieron y que el límite
+  NO se verificó. Sin el flag, el comportamiento no cambia. Sin migraciones.
+
+### Corregido
+
+- `scripts/build-prod.mjs` instala con `npm ci --include=dev` en backend y frontend: si el panel aplica
+  `NODE_ENV=production` también al build, npm omitía las devDependencies y fallaban `nest build` y
+  Tailwind. El `npm prune --omit=dev` posterior sigue dejando solo producción. Sin migraciones.
+- El seed del administrador en el servicio único: `npx prisma db seed` fallaba en producción con "ts-node: not found" porque el build poda las devDependencies. Ahora el build compila el seed a `backend/dist-seed/` antes de la poda y se ejecuta con `cd backend && npm run seed:prod` (mismo comportamiento y variables `SEED_*` que el seed local, idempotente; `prisma.seed` sigue con ts-node para desarrollo). Sin migraciones.
+
+### Cambiado
+
+- Las imágenes de contenedor (`Dockerfile.single-service` y las dos etapas de `backend/Dockerfile`) pasan de
+  Node 20 a `node:22-bookworm-slim` fijada por digest, y `engines.node` de los cuatro `package.json` queda en
+  `>=22 <23` (la CI ya usaba Node 22). Sin migraciones, sin dependencias de la aplicación y sin variables
+  nuevas. Para volver atrás se revierte el cambio (PR) y se publica una versión de parche nueva; la etiqueta ya
+  publicada no se mueve. La publicación en GHCR se vuelve atrás igual (revertir el workflow); las imágenes ya
+  publicadas quedan en el registro.
+- Documentación interna: el agente `implementador` usa `npx tsc --noEmit -p .` como `CLAUDE.md` (no `rtk tsc`) y el runbook (§1.6) indica correr la prueba de humo en Seenode con `--skip-limit`.
+- Runbooks de despliegue en servicio único: `docs/runbook-despliegue.md` (§1 a §4 y §7), `docs/deploy-seenode.md`,
+  `docs/despliegue/RUNBOOK-DESPLIEGUE.md` y `docs/despliegue/DECISION-DESPLIEGUE.md` describen un solo Web Service
+  de Seenode como camino por omisión (Build `npm run build`, Start `npm start`, `connection_limit=5`,
+  `TRUST_PROXY=1`, comprobación de dos redes y cabecera falsificada, plan B con proxy inverso obligatorio) y
+  dejan el esquema de dos servicios como apéndice. Los valores que dependen de la fase 1 de Seenode figuran como
+  pendientes de medir. Solo documentación: sin migraciones ni cambios de código.
+- La CLI de OpenSpec se fija en la 1.14.0 (`npx --yes @fission-ai/openspec@1.14.0 validate --all --strict`)
+  en CLAUDE.md y en la guía del implementador: desde la 1.14.1 el modo estricto cuenta como fallo el aviso
+  "Requirement text is very long (>500 characters)" y 15 de los 18 elementos fallaban sin que cambiara
+  ningún spec. Sin cambios de código.
+
+### Seguridad
+
+- `next` sube a 15.5.29 en `frontend/`: corrige GHSA-7qx7-33qx-rqx2, GHSA-f3mh-rxg3-f5g2 y GHSA-pc58-hwjq-p385
+  (`npm audit --omit=dev` vuelve a 0 avisos y el job Frontend de la CI deja de fallar). Sin cambios de código.
+
 ## [1.15.0] — 2026-11-09
 
 **Esta versión trae una migración** (`add_activity_rejection_history`, la primera desde la 1.4.0; solo

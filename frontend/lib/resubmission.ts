@@ -14,29 +14,36 @@ export interface SlotPhoto {
 
 export type SlotName = 'activity' | 'hr';
 
+/** Foto guardada con lo que la pantalla muestra de ella; al reenviar solo viaja `SlotPhoto`. */
+export interface StoredPhoto extends SlotPhoto {
+  isPrivate: boolean;
+  thumbUrl: string;
+}
+
 /** Fotos guardadas repartidas: foto de la actividad, captura de FC y "Otras fotos". */
 export interface StoredSlots {
-  activity: SlotPhoto | null;
-  hr: SlotPhoto | null;
-  others: SlotPhoto[];
+  activity: StoredPhoto | null;
+  hr: StoredPhoto | null;
+  others: StoredPhoto[];
 }
 
 const SLOT_TYPE: Record<SlotName, PhotoType> = { activity: 'ACTIVITY', hr: 'HEART_RATE' };
 
-function asSlotPhoto(p: { url: string; cloudinaryId: string; type: PhotoType }): SlotPhoto {
-  return { url: p.url, cloudinaryId: p.cloudinaryId, type: p.type };
+function asStoredPhoto(p: StoredPhoto): StoredPhoto {
+  const { url, cloudinaryId, type, isPrivate, thumbUrl } = p;
+  return { url, cloudinaryId, type, isPrivate, thumbUrl };
 }
 
 /**
  * La primera foto ACTIVITY o METRICS llena el espacio de la actividad, la primera HEART_RATE el de
  * la captura; el resto (importadas o por API) va a "Otras fotos" con su tipo guardado.
  */
-export function slotsFromPhotos(photos: { url: string; cloudinaryId: string; type: PhotoType }[]): StoredSlots {
+export function slotsFromPhotos(photos: StoredPhoto[]): StoredSlots {
   const slots: StoredSlots = { activity: null, hr: null, others: [] };
   for (const p of photos) {
-    if (p.type === 'HEART_RATE' && !slots.hr) slots.hr = asSlotPhoto(p);
-    else if (p.type !== 'HEART_RATE' && !slots.activity) slots.activity = asSlotPhoto(p);
-    else slots.others.push(asSlotPhoto(p));
+    if (p.type === 'HEART_RATE' && !slots.hr) slots.hr = asStoredPhoto(p);
+    else if (p.type !== 'HEART_RATE' && !slots.activity) slots.activity = asStoredPhoto(p);
+    else slots.others.push(asStoredPhoto(p));
   }
   return slots;
 }
@@ -76,7 +83,9 @@ export function buildResubmissionPhotos(
     const photo = uploaded[name] ?? stored[name];
     if (photo) photos.push({ url: photo.url, cloudinaryId: photo.cloudinaryId, type: SLOT_TYPE[name] });
   }
-  return [...photos, ...stored.others];
+  // Sin `isPrivate` ni `thumbUrl`: la API rechaza campos que no espera
+  const others = stored.others.map(({ url, cloudinaryId, type }) => ({ url, cloudinaryId, type }));
+  return [...photos, ...others];
 }
 
 /**

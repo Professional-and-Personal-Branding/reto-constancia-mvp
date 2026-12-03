@@ -25,8 +25,10 @@ import { selectChallenge } from '../fixtures/ui';
  */
 const MONTH = 2;
 const BRUNO = 'bruno@reto.local';
-const PAYMENT_KEYS = ['paid', 'paidAt', 'amountPaid', 'paymentProofUrl', 'paymentProofCloudinaryId', 'paymentProofUploadedAt'];
-const OWN_KEYS = ['amountPaid', 'joinedAt', 'paid', 'paidAt', 'paymentProofUploadedAt', 'paymentProofUrl', 'paymentStatus'];
+const PAYMENT_KEYS = ['paid', 'paidAt', 'amountPaid', 'hasPaymentProof', 'paymentProofUrl', 'paymentProofCloudinaryId', 'paymentProofUploadedAt'];
+const OWN_KEYS = ['amountPaid', 'hasPaymentProof', 'joinedAt', 'paid', 'paidAt', 'paymentProofUploadedAt', 'paymentStatus'];
+
+const PHOTO_KEYS = ['activityId', 'cloudinaryId', 'id', 'isPrivate', 'thumbUrl', 'type', 'uploadedAt', 'url'];
 
 let challengeId = '';
 let brunoId = '';
@@ -124,6 +126,23 @@ test.describe('API', () => {
     expect((await api('GET', `/activities/${brunoActivityId}`, { token: tokens().admin })).status).toBe(200);
   });
 
+  test('cada foto lleva isPrivate y thumbUrl y un participante solo recibe las suyas', async () => {
+    const mine = await api<{ userId: string; photos: Record<string, unknown>[] }[]>(
+      'GET',
+      `/activities/me?challengeId=${challengeId}`,
+      { token: tokens().participant },
+    );
+    expect(mine.body.map((a) => a.userId)).toEqual([tokens().participantId]);
+    for (const photo of mine.body[0].photos) expect(Object.keys(photo).sort()).toEqual(PHOTO_KEYS);
+    // La actividad importada de Bruno conserva su URL externa como miniatura
+    const other = await api<{ photos: { url: string; thumbUrl: string; isPrivate: boolean }[] }>(
+      'GET',
+      `/activities/${brunoActivityId}`,
+      { token: tokens().admin },
+    );
+    expect(other.body.photos[0]).toMatchObject({ isPrivate: false, thumbUrl: other.body.photos[0].url });
+  });
+
   test('el admin conserva emails y pagos en el ranking y en la lista de activos', async () => {
     const results = await api('GET', `/challenges/${challengeId}/results`, { token: tokens().admin });
     const bruno = results.body.ranking.find((r: { userId: string }) => r.userId === brunoId);
@@ -185,7 +204,8 @@ test.describe('Web del participante', () => {
       await selectChallenge(page, challengeId, '/dashboard');
       const proof = page.locator('section').filter({ hasText: 'Comprobante de pago' });
       await expect(proof).toContainText('Este reto no tiene cuota');
-      await expect(proof.getByRole('button', { name: /comprobante/i })).toHaveCount(0);
+      // El comprobante ya cargado se puede seguir abriendo; lo que no se ofrece es subir otro
+      await expect(proof.getByRole('button', { name: /(subir|reemplazar) comprobante/i })).toHaveCount(0);
     } finally {
       await api('PATCH', `/challenges/${challengeId}`, { token: admin, body: { feePerParticipant: 50 } });
     }

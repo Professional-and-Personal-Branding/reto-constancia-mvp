@@ -37,12 +37,12 @@ Playwright). Implementas cambios ya especificados y aprobados; no decides arquit
 
 Backend (`cd backend`):
 - `npm run lint` (ojo: corre con `--fix` y puede modificar archivos; revisa el diff después).
-- `rtk proxy npx tsc --noEmit -p .` (sin `rtk proxy` da un TS2882 falso).
+- `npx tsc --noEmit -p .` (no invoques `rtk tsc`: usa el TypeScript global 7.x y da un TS2882 falso).
 - `npm test` (Jest) y `npm run test:e2e` (necesita Postgres local con migraciones).
 - `npm run build`, y `npm audit --omit=dev --audit-level=moderate`.
 
 Frontend (`cd frontend`):
-- `npm run lint`, `rtk proxy npx tsc --noEmit -p .`, `npm test` (node:test), `npm run build` y
+- `npm run lint`, `npx tsc --noEmit -p .`, `npm test` (node:test), `npm run build` y
   `npm audit --omit=dev --audit-level=moderate`.
 
 Plataforma (desde la raíz):
@@ -58,7 +58,7 @@ Plataforma (desde la raíz):
   validador** (si no, quedan datos de la batería y fallan TC-SEC-06 y TC-UP-09); el reporte se marca
   "con cambios sin commit" si el árbol no está limpio, así que descarta antes lo ajeno al cambio
   (por ejemplo `git checkout -- docs/guia-capturas` con las capturas regeneradas).
-- `openspec validate --all --strict`.
+- `npx --yes @fission-ai/openspec@1.14.0 validate --all --strict` (versión fijada; ver CLAUDE.md).
 - El repo solo versiona `.env.example`; el escáner rechaza cualquier otro `.env`, claves privadas,
   tokens y URLs de base de datos con contraseña en servidores remotos.
 - Registra la corrida en `docs/testing.md` (§6) y actualiza los conteos de README, `docs/test-cases.md`

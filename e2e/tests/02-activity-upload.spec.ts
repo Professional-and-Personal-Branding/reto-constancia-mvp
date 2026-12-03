@@ -36,7 +36,8 @@ test('el formulario guía y bloquea hasta cumplir la regla de FC', async ({ page
   await expect(page.locator('main')).toContainText('al menos 20 min de registro');
 
   const submit = page.getByRole('button', { name: /Registrar actividad/ });
-  const warning = page.locator('[role="status"]');
+  // Las regiones de aviso de privacidad de cada foto existen vacías: se busca la de la regla de FC
+  const warning = page.locator('[role="status"]').filter({ hasText: 'Para registrar' });
 
   await page.getByLabel('Fecha').fill(DATE);
   await page.getByLabel('Duración (min)').fill('40');
@@ -112,7 +113,7 @@ test('el comprobante de pago se puede subir en PDF desde el inicio', async ({ pa
 
   const proofSection = page.locator('section').filter({ hasText: 'Comprobante de pago' });
   await proofSection.locator('input[type="file"]').setInputFiles(pdfFile('comprobante.pdf'));
-  const link = proofSection.getByRole('link', { name: 'Ver comprobante cargado' });
-  await expect(link).toBeVisible();
-  await expect(link).toHaveAttribute('href', /\/payment-proof\/[0-9a-f-]+\.pdf$/);
+  await expect(proofSection.getByRole('button', { name: 'Ver comprobante cargado' })).toBeVisible();
+  // La API no entrega la ubicación del archivo: no hay enlace directo en la pantalla
+  await expect(proofSection.getByRole('link')).toHaveCount(0);
 });

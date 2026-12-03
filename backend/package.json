@@ -1,9 +1,9 @@
 {
   "name": "reto-constancia-backend",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "description": "API NestJS para el reto mensual de constancia",
   "engines": {
-    "node": ">=20 <23"
+    "node": ">=22 <23"
   },
   "scripts": {
     "build": "nest build",
@@ -18,7 +18,9 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
-    "prisma:seed": "ts-node prisma/seed.ts"
+    "prisma:seed": "ts-node prisma/seed.ts",
+    "build:seed": "tsc -p tsconfig.seed.json",
+    "seed:prod": "node dist-seed/prisma/seed.js"
   },
   "jest": {
     "moduleFileExtensions": [

@@ -92,7 +92,7 @@ reto-constancia/
 ## Setup local
 
 ### Requisitos
-- Node 22 (el proyecto admite 20 a 22; la CI usa 22)
+- Node 22 (el proyecto exige `>=22 <23`; la CI usa 22)
 - pnpm o npm
 - Docker (para Postgres local) o conexión a Supabase
 - Cuenta gratuita de Cloudinary
@@ -154,15 +154,18 @@ comandos de build/start y las variables de entorno desde el panel. La app debe
 escuchar en `0.0.0.0` y el puerto que definas en el panel (define `PORT` con ese
 mismo valor). Healthcheck recomendado: `/api/health`.
 
-Arquitectura: dos Web Services (API y frontend) + un PostgreSQL administrado, y
-Cloudinary como servicio complementario para imágenes.
+Arquitectura: **un Web Service** (API y frontend en el mismo contenedor, con `npm run build` y
+`npm start` en la raíz del repo) + un PostgreSQL administrado, y Cloudinary como servicio
+complementario para imágenes. El esquema de dos Web Services (API y frontend por separado) queda como
+alternativa en [`docs/deploy-seenode.md`](docs/deploy-seenode.md) §6 y en el apéndice A del
+[runbook](docs/runbook-despliegue.md).
 
 ```mermaid
 flowchart LR
-  user[Navegador] -->|HTTPS| feWeb[Seenode Web: Next.js]
-  feWeb -->|"NEXT_PUBLIC_API_URL /api"| beWeb[Seenode Web: NestJS API]
-  beWeb -->|red privada| pg[(Seenode PostgreSQL)]
-  beWeb -->|uploads firmados| cloud[Cloudinary]
+  user[Navegador] -->|HTTPS| web[Seenode Web Service: Next.js :3000]
+  web -->|"/api/* reenviado"| api["NestJS API 127.0.0.1:3001"]
+  api -->|red privada| pg[(Seenode PostgreSQL)]
+  api -->|uploads firmados| cloud[Cloudinary]
 ```
 
 Pasos:
@@ -170,28 +173,24 @@ Pasos:
 1. **GitHub** → push del repo.
 2. **Cloudinary** → crear cuenta, copiar credenciales.
 3. **Seenode → PostgreSQL**: crear base administrada; copiar la connection
-   string (red privada) para `DATABASE_URL`.
-4. **Seenode → Web Service (API)**, root `backend`:
-   - Build: `npm install && npx prisma generate && npm run build`
-   - Start: `npx prisma migrate deploy && node dist/main.js`
-   - Port: `3000` (y `PORT=3000` en env).
+   string (red privada) para `DATABASE_URL` y agregarle `&connection_limit=5`.
+4. **Seenode → Web Service**, root = la raíz del repositorio:
+   - Build: `npm run build`
+   - Start: `npm start` (supervisor: migra, arranca la API en loopback y la web en el puerto del panel).
+   - Port: `3000` (y `PORT=3000` en env). Health check: `/api/health`.
    - Env vars: `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`,
      `JWT_ACCESS_EXPIRES_IN=15m`, `JWT_REFRESH_EXPIRES_IN=7d`,
-     `CORS_ORIGIN`(=URL del frontend), `API_PREFIX=api`, `CLOUDINARY_*`,
-     `SEED_ADMIN_*`; opcionales `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY` y
+     `CORS_ORIGIN`(=URL del servicio), `API_PREFIX=api`, `CLOUDINARY_*`,
+     `SEED_ADMIN_*`, y `NEXT_PUBLIC_API_URL=/api` como variable de build; opcionales `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY` y
      `GOOGLE_SHEETS_DEFAULT_RANGE` para importar directo desde Google Sheets (ver
      `docs/import-template.md`). Genera los JWT secrets con `openssl rand -base64 64`.
-   - Primera vez / staging: ejecutar `npx prisma db seed` (evita passwords de demo en prod).
-5. **Seenode → Web Service (Frontend)**, root `frontend`:
-   - Build: `npm install && npm run build`
-   - Start: `npm run start` (Next escucha en el puerto configurado).
-   - Env: `NEXT_PUBLIC_API_URL=https://<api-en-seenode>/api`.
-6. Actualiza `CORS_ORIGIN` de la API con la URL final del frontend y redeploy.
+   - Primera vez / staging: ejecutar `cd backend && npm run seed:prod` (evita passwords de demo en prod; `npx prisma db seed` queda para desarrollo local).
+5. Actualiza `CORS_ORIGIN` con la URL final del servicio y redeploy.
 
 ### Alternativas
 
 - **Render** (Web Service, root `backend`): mismos Build/Start que arriba; Postgres en Supabase (`Connection string`, Session pooler). Frontend en **Vercel** con `NEXT_PUBLIC_API_URL`.
-- **Docker** (imagen en `backend/Dockerfile`, Node 20 + npm):
+- **Docker** (imagen en `backend/Dockerfile`, Node 22 + npm):
   - Build desde la raíz del repo: `docker build -f backend/Dockerfile -t reto-constancia-api backend`
   - La imagen ejecuta `prisma migrate deploy` al arrancar; define `DATABASE_URL` y el resto de variables igual que en Seenode/Render.
 
@@ -205,7 +204,7 @@ Pasos:
 - Gitflow y convención de commits: ver `docs/gitflow.md`.
 - Seguridad / OWASP: ver `docs/security-owasp.md`.
 - Casos de prueba (entorno y recorridos guiados): ver `docs/test-cases.md`.
-- Catálogo de casos validado (169 casos con sus pruebas) y último reporte: `docs/qa/test-cases.md`, `docs/qa/validation-report.md`; se regeneran con `node scripts/validate-test-cases.mjs`.
+- Catálogo de casos validado (186 casos con sus pruebas) y último reporte: `docs/qa/test-cases.md`, `docs/qa/validation-report.md`; se regeneran con `node scripts/validate-test-cases.mjs`.
 - Batería automatizada y cómo correrla (`node scripts/run-tests.mjs`): ver `docs/testing.md`.
 - Pruebas de UI con Playwright (configuración y ejecución): ver `docs/e2e-playwright.md`.
 - Guía interactiva de uso con todas las funciones en orden y capturas de pantalla (abrir en el navegador): `docs/guia-plataforma.html`.

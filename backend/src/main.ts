@@ -4,11 +4,11 @@ import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
-import { join } from 'path';
 import { AppModule } from './app.module';
 import { corsWarning, resolveCorsOrigin } from './common/cors';
-import { resolveSwaggerEnabled, resolveTrustProxy } from './common/http';
+import { resolveListenHost, resolveSwaggerEnabled, resolveTrustProxy } from './common/http';
 import { applyRequestContext } from './common/request-context';
+import { applyLocalUploads } from './upload/local-static';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -35,8 +35,8 @@ async function bootstrap() {
     }),
   );
 
-  // Archivos subidos en modo local (simulador de Cloudinary). En producción se usa Cloudinary.
-  app.useStaticAssets(join(process.cwd(), 'uploads'), { prefix: '/uploads' });
+  // Archivos del modo local de subidas; los comprobantes no se sirven de forma estática
+  applyLocalUploads(app);
   const corsEnv = {
     CORS_ORIGIN: config.get<string>('CORS_ORIGIN'),
     NODE_ENV: config.get<string>('NODE_ENV'),
@@ -69,7 +69,7 @@ async function bootstrap() {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Reto de Constancia API')
       .setDescription('API para administrar el reto mensual de constancia')
-      .setVersion('1.15.0')
+      .setVersion('1.16.0')
       .addBearerAuth()
       .build();
     const document = SwaggerModule.createDocument(app, swaggerConfig);
@@ -77,7 +77,10 @@ async function bootstrap() {
   }
 
   const port = config.get<number>('PORT', 3000);
-  await app.listen(port);
+  // HOST (servicio único: 127.0.0.1); sin él, todas las interfaces como antes
+  const host = resolveListenHost({ HOST: config.get<string>('HOST') });
+  if (host) await app.listen(port, host);
+  else await app.listen(port);
   logger.log(`🚀 API en http://localhost:${port}/${apiPrefix}`);
   if (swaggerEnabled) logger.log(`📚 Swagger en http://localhost:${port}/${apiPrefix}/docs`);
 }

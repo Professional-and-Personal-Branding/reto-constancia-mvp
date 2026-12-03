@@ -13,7 +13,7 @@ npm install
 npx playwright install chromium      # descarga el navegador (~115 MB)
 ```
 
-Requisitos previos: Node 20 o 22, Postgres levantado (`docker compose up -d postgres`) y el
+Requisitos previos: Node 22, Postgres levantado (`docker compose up -d postgres`) y el
 seed aplicado (`cd backend && npm run prisma:seed`). Las pruebas entran con las credenciales
 del seed (`admin@reto.local` y `ana@reto.local`).
 
@@ -95,6 +95,7 @@ a `.qa-results/shots`, para no reescribir las capturas versionadas.
 | `tests/10-api-only-actions.spec.ts` | Guía 2.3, 3.3 y 4.5 · Editar reto, pago parcial y retirar actividad | TC-CHAL-05, TC-FIN-01, TC-ACT-12 |
 | `tests/11-privacy.spec.ts` | Guía 6.1 · Privacidad: emails y pagos solo para su dueño y el admin | TC-SEC-06 a TC-SEC-11, TC-PART-07 |
 | `tests/12-assisted-close.spec.ts` | Guía 6.3 y 6.4 · Cierre asistido: revisión previa, bloqueo por pendientes, premiación y 409 | TC-CHAL-20 |
+| `tests/20-payment-proofs.spec.ts` | Guía 3.3 y 4.2 · Abrir un comprobante con un enlace temporal | TC-FIN-11 |
 | `guide/capture.spec.ts` | Guía de uso (capturas) | TC-UI-03, TC-UI-05, TC-PART-05, TC-ACT-09, TC-ACT-11, TC-RES-06, TC-SCORE-07 y evidencia visual de otros 16 |
 
 La relación exacta caso → prueba está en [`qa/test-cases.md`](./qa/test-cases.md).

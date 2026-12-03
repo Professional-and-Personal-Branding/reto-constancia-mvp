@@ -4,6 +4,7 @@ import { Suspense, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '@/lib/api';
+import { QueuePhoto } from '@/components/queue-photo';
 import type { DailyActivity } from '@/lib/types';
 import { formatDay } from '@/lib/dates';
 import { useActiveChallenge } from '@/lib/use-active-challenge';
@@ -201,23 +202,7 @@ function ActivityCard({
         {/* Fotos */}
         <div className="flex gap-2 md:w-1/3">
           {activity.photos.map((p) => (
-            <a
-              key={p.id}
-              href={p.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block flex-1 group"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={p.url}
-                alt={p.type}
-                className="w-full h-32 object-cover rounded-md border border-line group-hover:border-accent transition"
-              />
-              <p className="text-xs text-ink-mute mt-1 text-center">
-                {p.type === 'HEART_RATE' ? 'FC' : p.type === 'METRICS' ? 'Métricas' : 'Actividad'}
-              </p>
-            </a>
+            <QueuePhoto key={p.id} activityId={activity.id} photo={p} />
           ))}
         </div>
 

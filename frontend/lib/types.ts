@@ -71,7 +71,8 @@ export interface MyParticipation {
   paid: boolean;
   paidAt: string | null;
   amountPaid: string | null;
-  paymentProofUrl: string | null;
+  /** Hay un comprobante guardado; su enlace se pide aparte y vence */
+  hasPaymentProof: boolean;
   paymentProofUploadedAt: string | null;
   joinedAt: string;
 }
@@ -83,8 +84,7 @@ export interface ChallengeParticipant {
   paid: boolean;
   paidAt: string | null;
   amountPaid: string | null;
-  paymentProofUrl: string | null;
-  paymentProofCloudinaryId: string | null;
+  hasPaymentProof: boolean;
   paymentProofUploadedAt: string | null;
   joinedAt: string;
   user: { id: string; name: string; email: string };
@@ -96,6 +96,10 @@ export interface ActivityPhoto {
   cloudinaryId: string;
   type: PhotoType;
   uploadedAt: string;
+  /** La eligió privada al subirla: `url` no la abre */
+  isPrivate: boolean;
+  /** Miniatura para mostrarla; en las privadas es un enlace que vence */
+  thumbUrl: string;
 }
 
 /** Un rechazo del historial de la actividad (sin la identidad del admin) */
@@ -219,6 +223,8 @@ export interface ChallengeFinance {
 
 export type UploadPurpose = 'activity' | 'payment-proof';
 
+export type PhotoVisibility = 'private' | 'public';
+
 export interface CloudinarySignature {
   signature: string;
   timestamp: number;
@@ -231,6 +237,10 @@ export interface CloudinarySignature {
   allowedFormats: string;
   maxBytes: number;
   local?: boolean;
+  /** Solo archivos privados: tipo de entrega firmado; se reenvía tal cual en `type` */
+  type?: 'authenticated';
+  /** Solo fotos privadas: derivadas firmadas; se reenvían tal cual en `eager` */
+  eager?: string;
 }
 
 export interface ImportPreviewRow {

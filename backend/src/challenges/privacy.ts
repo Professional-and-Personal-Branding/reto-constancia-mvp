@@ -22,7 +22,6 @@ const OWN_FIELDS = [
   'paid',
   'paidAt',
   'amountPaid',
-  'paymentProofUrl',
   'paymentProofUploadedAt',
   'joinedAt',
 ] as const;
@@ -40,18 +39,34 @@ const AWARD_FIELDS = ['userId', 'name', 'awardedAt', 'notes'] as const;
 
 /**
  * Inscripción propia de quien consulta, más `paymentStatus` derivado en el servidor (cambio
- * payment-reconciliation). Nunca incluye paymentProofCloudinaryId.
+ * payment-reconciliation). Nunca incluye la URL ni el id del comprobante.
  */
 export type MyParticipation = Pick<ParticipantRow, (typeof OWN_FIELDS)[number]> & {
+  hasPaymentProof: boolean;
   paymentStatus: ParticipantPaymentStatus;
 };
+
+/** Fila de inscripción que recibe el admin: dice si hay comprobante, nunca dónde está. */
+export type AdminParticipantRow<T> = Omit<T, 'paymentProofUrl' | 'paymentProofCloudinaryId'> & {
+  hasPaymentProof: boolean;
+};
+
+/** Única proyección de una fila de inscripción hacia la API (spec challenge-lifecycle). */
+export function toAdminParticipantRow<
+  T extends { paymentProofUrl: string | null; paymentProofCloudinaryId: string | null },
+>(participant: T): AdminParticipantRow<T> {
+  const { paymentProofUrl, paymentProofCloudinaryId, ...rest } = participant;
+  void paymentProofCloudinaryId;
+  return { ...rest, hasPaymentProof: paymentProofUrl != null };
+}
 export type PublicRankingRow = Pick<ParticipantRanking, (typeof RANK_FIELDS)[number]>;
 export type PublicAwardRow = Pick<ChallengeAwardResult, (typeof AWARD_FIELDS)[number]>;
 
-/** Admin: la respuesta de siempre más `me`. Participante: sin `participants`, con `me`. */
-export type ChallengeView<C extends ChallengeWithParticipants> =
-  | (C & { me: MyParticipation | null })
-  | (Omit<C, 'participants'> & { me: MyParticipation | null });
+/** Admin: el reto con las filas proyectadas más `me`. Participante: sin `participants`, con `me`. */
+export type ChallengeView<C extends ChallengeWithParticipants> = Omit<C, 'participants'> & {
+  participants?: AdminParticipantRow<ParticipantRow>[];
+  me: MyParticipation | null;
+};
 
 export type PublicChallengeResults = Omit<
   ChallengeResults,
@@ -86,7 +101,7 @@ export function myParticipation(
     own.paymentProofUrl,
     own.paymentProofUploadedAt,
   );
-  return { ...pick(own, OWN_FIELDS), paymentStatus };
+  return { ...pick(own, OWN_FIELDS), hasPaymentProof: own.paymentProofUrl != null, paymentStatus };
 }
 
 export function projectChallengeForViewer<C extends ChallengeWithParticipants>(
@@ -94,9 +109,8 @@ export function projectChallengeForViewer<C extends ChallengeWithParticipants>(
   user: JwtPayload,
 ): ChallengeView<C> {
   const me = myParticipation(challenge.participants, user.sub, challenge.feePerParticipant);
-  if (isAdmin(user)) return { ...challenge, me };
   const { participants, ...rest } = challenge;
-  void participants;
+  if (isAdmin(user)) return { ...rest, participants: participants.map(toAdminParticipantRow), me };
   return { ...rest, me };
 }
 

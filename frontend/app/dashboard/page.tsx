@@ -13,6 +13,7 @@ import { canRegisterAgain, todayDuty } from '@/lib/calendar';
 import { progressMessage, qualifyProgress } from '@/lib/progress';
 import { canResubmit, earlierRejections } from '@/lib/resubmission';
 import { MyMonth } from '@/components/my-month';
+import { PaymentProofLink } from '@/components/payment-proof-link';
 import type {
   ChallengeParticipant,
   MyParticipation,
@@ -283,15 +284,15 @@ export default function DashboardPage() {
                   )}
                 </>
               )}
-              {myParticipation.paymentProofUrl && (
-                <a
-                  href={myParticipation.paymentProofUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-accent text-sm inline-block mt-2 hover:underline"
-                >
-                  Ver comprobante cargado
-                </a>
+              {myParticipation.hasPaymentProof && (
+                <div className="mt-2">
+                  <PaymentProofLink
+                    key={challenge.id}
+                    path={`/challenges/${challenge.id}/participants/me/payment-proof`}
+                    label="Ver comprobante cargado"
+                    className="text-accent text-sm hover:underline"
+                  />
+                </div>
               )}
               {paymentError && (
                 <p className="text-bad text-sm mt-2">{paymentError}</p>
@@ -318,7 +319,7 @@ export default function DashboardPage() {
               >
                 {uploadPaymentMut.isPending
                   ? 'Subiendo…'
-                  : myParticipation.paymentProofUrl
+                  : myParticipation.hasPaymentProof
                     ? 'Reemplazar comprobante'
                     : 'Subir comprobante'}
               </button>

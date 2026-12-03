@@ -12,6 +12,7 @@
  *   W(archivo, título)  recorrido de UI con Playwright (e2e/tests)
  *   G(título)           suite de capturas de la guía (e2e/guide/capture.spec.ts)
  *   S(prefijo)          chequeo de scripts/parallel-session-test.mjs ('*' = todos)
+ *   R(archivo, título)  prueba node:test de los scripts de la raíz (scripts/lib/*.test.mjs)
  * El título debe coincidir exactamente con el de la prueba; el de S es un prefijo.
  *
  * Casos sin automatización llevan `manual` con la última ejecución registrada.
@@ -23,6 +24,7 @@ const A = (file, title) => ({ kind: 'api', file, title });
 const W = (file, title) => ({ kind: 'ui', file, title });
 const G = (title) => ({ kind: 'guide', file: 'capture.spec.ts', title });
 const S = (title) => ({ kind: 'sessions', file: 'parallel-session-test.mjs', title });
+const R = (file, title) => ({ kind: 'repo', file, title });
 
 /** Datos compartidos por los casos (seed de desarrollo, ver backend/prisma/seed.ts). */
 export const SEED = {
@@ -460,9 +462,9 @@ export const CASES = [
     pre: ['Reto activo con Ana pagada.', 'Sesión de participante.'],
     data: 'ana@reto.local',
     steps: ['GET /api/challenges/active/list y GET /api/challenges/active como Ana.', 'Abrir el inicio como Ana con el reto seleccionado.'],
-    expected: ['Ningún reto trae la lista de inscritos; cada uno trae isParticipant.', 'me trae solo paid, paidAt, amountPaid, paymentProofUrl, paymentProofUploadedAt, joinedAt y paymentStatus (siete claves), con los valores de Ana.', 'El inicio muestra "Estado: pagado" en el comprobante de pago.'],
+    expected: ['Ningún reto trae la lista de inscritos; cada uno trae isParticipant.', 'me trae solo paid, paidAt, amountPaid, hasPaymentProof, paymentProofUploadedAt, joinedAt y paymentStatus (siete claves), con los valores de Ana.', 'El inicio muestra "Estado: pagado" en el comprobante de pago.'],
     auto: [
-      U('privacy.spec.ts', 'devuelve los seis campos propios más paymentStatus, sin el id de Cloudinary'),
+      U('privacy.spec.ts', 'devuelve los seis campos propios más paymentStatus, sin la URL ni el id del comprobante'),
       U('privacy.spec.ts', 'participante: el estado de pago de otra persona no aparece en ninguna parte'),
       U('privacy.spec.ts', 'participante inscrito: sin participants, con su me e isParticipant'),
       U('privacy.spec.ts', 'una columna nueva del inscrito no se filtra en me'),
@@ -479,7 +481,7 @@ export const CASES = [
     steps: ['GET /api/challenges/:id como Ana, como un no inscrito y como admin.'],
     expected: ['Ana recibe me y no la lista de inscritos.', 'El no inscrito recibe me = null.', 'El admin recibe la lista completa con emails y pagos, más su propio me (null si no está inscrito).'],
     auto: [
-      U('privacy.spec.ts', 'admin: participants intactos más me'),
+      U('privacy.spec.ts', 'admin: las filas completas con hasPaymentProof, sin URL ni id del comprobante, más me'),
       U('privacy.spec.ts', 'admin inscrito: también recibe su propio me'),
       U('privacy.spec.ts', 'participante no inscrito: me null y sin participants'),
       U('privacy.spec.ts', 'null si no está inscrito'),
@@ -577,6 +579,78 @@ export const CASES = [
       A('session-checks.e2e-spec.ts', 'ADMINS: con dos admins activos se puede degradar a uno'),
       A('session-checks.e2e-spec.ts', 'ADMINS: dos admins que se degradan a la vez dejan exactamente un admin activo'),
       A('session-checks.e2e-spec.ts', 'ADMINS: dos admins que se desactivan a la vez dejan exactamente un admin activo'),
+    ],
+  },
+
+  {
+    id: 'TC-SEC-15', title: 'La web envía cabeceras de seguridad', priority: 'Alta', type: 'Seguridad', guide: '8.4',
+    pre: ['Web compilada y en marcha (next start).'],
+    data: 'GET / y una ruta de página; GET /api/health a través de la web con el servicio único',
+    steps: ['Pedir la página con curl -sI.', 'Pedir /api/health a través de la web y revisar que las cabeceras no se repiten.'],
+    expected: [
+      'La página lleva Strict-Transport-Security (max-age=15552000; includeSubDomains), X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy strict-origin-when-cross-origin y una CSP con frame-ancestors, base-uri, object-src y form-action.',
+      'No lleva X-Powered-By.',
+      'Las respuestas de /api conservan las cabeceras de la API, sin duplicados.',
+    ],
+    auto: [
+      F('deploy-config.test.ts', 'las cabeceras de seguridad son las cinco del diseño y excluyen /api'),
+      F('deploy-config.test.ts', 'la regla de cabeceras alcanza a las páginas y no a /api'),
+    ],
+  },
+  {
+    id: 'TC-SEC-16', title: 'El límite de login distingue clientes detrás de la cadena de proxies', priority: 'Alta', type: 'Seguridad', guide: '8.4',
+    pre: ['Imagen del servicio único (Dockerfile.single-service) corriendo con --memory=512m --cpus=0.2 contra la base local.'],
+    data: 'node scripts/single-service-smoke.mjs con TRUST_PROXY sin definir (1), 0 y 2; cuenta inexistente; X-Forwarded-For de documentación (RFC 5737)',
+    steps: [
+      'Con TRUST_PROXY sin definir, correr el script de humo contra http://localhost:3000.',
+      'Repetir con TRUST_PROXY=0.',
+      'Repetir con TRUST_PROXY=2.',
+    ],
+    expected: [
+      'Sin definir (1 salto): el sexto login de un cliente da 429, otro cliente no, y una entrada falsa a la izquierda de X-Forwarded-For no evade el límite; el script termina con OK.',
+      'Con 0: falla la comprobación "otro cliente no comparte el límite" y termina con código 1.',
+      'Con 2: falla la comprobación de la entrada falsa y termina con código 1.',
+    ],
+    manual: { date: '2026-12-02', result: 'Aprobado', evidence: "contenedor Dockerfile.single-service sobre node:22-bookworm-slim (Node 22.23.5, Next 15.5.29) con --memory=512m --cpus=0.2 contra la base local: sin TRUST_PROXY (default 1) OK exit 0; TRUST_PROXY=1 OK exit 0; TRUST_PROXY=0 FALLO en 'otro cliente no comparte el límite' (429); TRUST_PROXY=2 FALLO en la entrada falsa de X-Forwarded-For (401 en vez de 429); sin reinicios ni OOM. Next no añade su salto a X-Forwarded-For, por eso el valor es 1 y no 2 (design D5)" },
+  },
+  {
+    id: 'TC-SEC-17', title: 'Ninguna respuesta expone la URL ni el id de un comprobante', priority: 'Alta', type: 'Seguridad', guide: '6.1',
+    pre: ['Reto con un participante que subió su comprobante y otro sin comprobante.'],
+    data: 'GET /api/challenges/:id y /participants como admin; GET /api/challenges/:id como el participante; PATCH de pago',
+    steps: ['Leer el reto como el participante y como el admin.', 'Marcar un pago y revisar la respuesta.'],
+    expected: [
+      'me trae hasPaymentProof y no trae paymentProofUrl ni paymentProofCloudinaryId.',
+      'Las filas del admin traen hasPaymentProof (true solo para quien subió) y no traen paymentProofUrl ni paymentProofCloudinaryId.',
+      'Las respuestas de las escrituras (comprobante, pago, inscripción) tampoco los traen.',
+    ],
+    auto: [
+      U('privacy.spec.ts', 'devuelve los seis campos propios más paymentStatus, sin la URL ni el id del comprobante'),
+      U('privacy.spec.ts', 'admin: las filas completas con hasPaymentProof, sin URL ni id del comprobante, más me'),
+      U('challenges.service.spec.ts', 'marcar un pago y listar los inscritos responden con hasPaymentProof, sin URL ni id'),
+      A('payment-proof-access.e2e-spec.ts', 'PROOF: me y las filas del admin dicen si hay comprobante, sin URL ni id'),
+      A('platform-rules.e2e-spec.ts', 'SEC: el admin conserva la lista de inscritos con email y pago, más me'),
+      W('11-privacy.spec.ts', 'la lista de retos activos no trae inscritos y el pago propio va en me'),
+      W('11-privacy.spec.ts', 'el detalle del reto se proyecta por rol'),
+    ],
+  },
+  {
+    id: 'TC-SEC-18', title: 'Ninguna respuesta trae un enlace permanente a una foto privada', priority: 'Alta', type: 'Seguridad', guide: '6.1',
+    pre: ['Actividades con fotos privadas, no privadas e importadas.'],
+    data: 'GET /api/activities, /me, /pending y /:id',
+    steps: [
+      'Leer las actividades como dueño y como admin.',
+      'Leer como otro participante.',
+    ],
+    expected: [
+      'Cada foto trae isPrivate y thumbUrl; en las privadas el enlace vence y url no abre nada.',
+      'Ningún participante recibe fotos de otro.',
+    ],
+    auto: [
+      U('upload-policy.spec.ts', 'clasifica privado y público, en Cloudinary y en local, con su formato'),
+      U('upload.service.spec.ts', 'una pública en Cloudinary usa su derivada pública; en local y las importadas, la URL guardada'),
+      U('activities.service.spec.ts', 'cada foto sale con isPrivate y thumbUrl, y conserva sus campos'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: ninguna respuesta trae un enlace permanente a una privada ni fotos de otro'),
+      W('11-privacy.spec.ts', 'cada foto lleva isPrivate y thumbUrl y un participante solo recibe las suyas'),
     ],
   },
 
@@ -1173,7 +1247,7 @@ export const CASES = [
     pre: ['Participante inscrito.'],
     data: 'Imagen o PDF del comprobante',
     steps: ['En Mi reto, pulsar Subir comprobante y elegir el archivo.', 'Como admin, abrir Participantes.'],
-    expected: ['Se guarda paymentProofUrl y aparece "Ver comprobante cargado".', 'El comprobante no marca el pago: paid sigue en false hasta que el admin lo marca.', 'El admin ve "Ver comprobante de pago" y el comprobante entra en su cola "Por revisar".', 'El inicio del participante dice "Estado: comprobante en revisión" con la fecha de subida.'],
+    expected: ['Se guarda el comprobante (la respuesta trae hasPaymentProof, sin URL) y aparece "Ver comprobante cargado".', 'El comprobante no marca el pago: paid sigue en false hasta que el admin lo marca.', 'El admin ve "Ver comprobante de pago" y el comprobante entra en su cola "Por revisar".', 'El inicio del participante dice "Estado: comprobante en revisión" con la fecha de subida.'],
     auto: [
       A('platform-rules.e2e-spec.ts', 'PART: el participante sube su comprobante de pago'),
       A('challenge-finance.e2e-spec.ts', 'cola de comprobantes: un comprobante entra, registrar el pago lo saca y nunca suma al recaudado'),
@@ -1826,6 +1900,99 @@ export const CASES = [
       A('platform-rules.e2e-spec.ts', 'RESUB: si la fila está retenida más de 5 s, validar responde 409 "La actividad se está modificando…" y no cambia nada'),
     ],
   },
+  {
+    id: 'TC-ACT-32', title: 'Miniaturas privadas con enlace temporal', priority: 'Alta', type: 'Seguridad', guide: '5.1',
+    pre: ['Actividad con una foto privada y otra no privada.'],
+    data: 'thumbUrl de cada foto; rutas /uploads',
+    steps: [
+      'Abrir la miniatura privada sin sesión.',
+      'Abrirla vencida o alterada.',
+      'Pedir las rutas estáticas de ambas fotos.',
+      'Cargar muchas miniaturas seguidas.',
+    ],
+    expected: [
+      'La miniatura privada sirve la imagen hasta vencer, con Cache-Control: private; vencida o alterada responde 403 "Enlace vencido o no válido".',
+      'La ruta estática de la privada responde 404 y la de la pública 200.',
+      'Una cola completa no recibe 429.',
+      'Con Cloudinary la API pide la derivada con una URL firmada que no sale del servidor.',
+    ],
+    auto: [
+      U('upload.service.spec.ts', 'una privada recibe una miniatura propia de 10 a 15 minutos, igual dentro del intervalo'),
+      U('upload.service.spec.ts', 'un enlace vencido, alterado, de otro arranque o con un id ajeno responde 403'),
+      U('upload.service.spec.ts', 'con Cloudinary pide la derivada con una URL firmada que no sale del servidor'),
+      U('upload.service.spec.ts', 'sin derivada responde 404 y cualquier otro fallo 502'),
+      U('upload.service.spec.ts', 'en local sirve solo el archivo privado, para las dos variantes, sin salir de la carpeta'),
+      U('upload-policy.spec.ts', 'nada privado se sirve de forma estática, ni escrito de otra forma'),
+      U('upload.controller.spec.ts', 'tiene límite propio de 600 por minuto, para no cortar una cola de validación completa'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: lo privado no se sirve de forma estática y lo no privado sí'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: la miniatura privada sirve el archivo sin sesión y con cabeceras privadas'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: un enlace vencido o alterado responde 403 Enlace vencido o no válido'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: muchas miniaturas seguidas no reciben 429'),
+    ],
+  },
+  {
+    id: 'TC-ACT-33', title: 'Abrir una foto en tamaño de vista', priority: 'Alta', type: 'Seguridad', guide: '5.1',
+    pre: ['Actividad con fotos; su dueño, un admin y otro participante.'],
+    data: 'GET /api/activities/:id/photos/:photoId/link',
+    steps: [
+      'Pedir el enlace como dueño y como admin.',
+      'Pedirlo como otro participante.',
+      'Pedir una foto que no es de la actividad.',
+    ],
+    expected: [
+      'Dueño y admin reciben { url, expiresAt } con Cache-Control: no-store; expiresAt es null en las no privadas.',
+      'Otro participante recibe 403 "No puedes ver esta actividad".',
+      'Una foto ajena a la actividad responde 404 "Foto no encontrada".',
+    ],
+    auto: [
+      U('upload.service.spec.ts', 'el enlace de vista vence a los 5 minutos si es privada y no vence si no lo es'),
+      U('activities.service.spec.ts', 'el enlace de vista lo reciben el dueño y el admin; la privada vence y las demás no'),
+      U('activities.service.spec.ts', 'el enlace de vista responde 403 a otro participante y 404 a una foto o actividad que no está'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: dueño y admin reciben el enlace de vista; la no privada, su URL sin vencimiento'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: otro participante recibe 403 y una foto o actividad que no está, 404'),
+    ],
+  },
+  {
+    id: 'TC-ACT-34', title: 'Selector de privacidad al subir', priority: 'Alta', type: 'UI', guide: '4.2',
+    pre: ['Participante inscrito en un reto activo y un administrador.'],
+    data: 'Foto del entrenamiento y captura de FC',
+    steps: [
+      'Elegir los archivos y marcar la captura como "No privada".',
+      'Registrar y abrir la cola de validación como admin.',
+      'Rechazar y abrir "Corregir y reenviar".',
+    ],
+    expected: [
+      'Cada foto viene "Privada (recomendado)"; con "No privada" aparece la advertencia, con la de datos de salud en la captura.',
+      'La cola muestra las dos miniaturas y la insignia "No privada"; "Ver foto" abre una pestaña sin opener.',
+      'Si falla aparece "No se pudo abrir la foto. Intenta de nuevo.".',
+      'El reenvío muestra la privacidad de las fotos guardadas sin permitir cambiarla.',
+    ],
+    auto: [
+      F('photo-privacy.test.ts', 'foto no privada: la captura de FC avisa primero de los datos de salud'),
+      F('photo-privacy.test.ts', 'foto guardada: la privacidad se muestra como Privada o No privada'),
+      F('private-link.test.ts', 'foto privada: abre la pestaña sin opener antes de pedir el enlace y avisa si falla'),
+      W('21-activity-photo-privacy.spec.ts', 'cada foto viene privada y la captura marcada No privada advierte de los datos de salud'),
+      W('21-activity-photo-privacy.spec.ts', 've las dos miniaturas y la insignia No privada, y abre cada foto sin opener'),
+      W('21-activity-photo-privacy.spec.ts', 'muestra la privacidad de cada foto guardada sin permitir cambiarla'),
+    ],
+  },
+  {
+    id: 'TC-ACT-35', title: 'La privacidad no cambia al reenviar', priority: 'Media', type: 'Funcional', guide: '4.4',
+    pre: ['Actividad rechazada con una foto privada.'],
+    data: 'PUT /api/activities/:id/resubmission',
+    steps: [
+      'Reenviar conservando la foto privada con otra etiqueta.',
+    ],
+    expected: [
+      'La foto sigue privada y conserva su URL.',
+      'Para cambiar la privacidad hay que quitarla y volver a subirla.',
+    ],
+    auto: [
+      U('activities.resubmission.spec.ts', 'una foto privada se conserva y reetiqueta sin cambiar su URL, llegue o no con firma de entrega'),
+      F('resubmission.test.ts', 'reenvío: la privacidad y la miniatura se muestran pero no viajan en el cuerpo'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: al reenviar, la privada conservada y reetiquetada sigue privada'),
+    ],
+  },
 
   // ───────────────────────────── RES ─────────────────────────────
   {
@@ -2158,6 +2325,60 @@ export const CASES = [
       G('cola de comprobantes por revisar'),
     ],
   },
+  {
+    id: 'TC-FIN-10', title: 'Abrir un comprobante con un enlace temporal', priority: 'Alta', type: 'Seguridad', guide: '3.3',
+    pre: ['Participante con comprobante, otro participante y un administrador.'],
+    data: 'GET /api/challenges/:id/participants/me/payment-proof y /participants/:userId/payment-proof',
+    steps: ['Pedir el enlace propio, el de otro (como participante) y el de cualquiera (como admin).', 'Abrir el enlace.', 'Abrirlo vencido o alterado y pedir la ruta estática del comprobante.'],
+    expected: [
+      'El dueño y el admin reciben { url, expiresAt } con Cache-Control: no-store y el archivo, también con el reto cerrado.',
+      'Otro participante recibe 403; sin comprobante responde 404 "No hay comprobante cargado".',
+      'Un enlace vencido o alterado responde 403 "Enlace vencido o no válido" y la ruta estática del comprobante da 404.',
+      'Con Cloudinary el enlace es una descarga firmada que vence a los 5 minutos; un comprobante público anterior o externo se devuelve tal cual.',
+    ],
+    auto: [
+      U('upload-policy.spec.ts', 'clasifica privado y público, en Cloudinary y en local, con su formato'),
+      U('upload-policy.spec.ts', 'una URL del seed es externa, y sin Cloudinary nada se firma como autenticado'),
+      U('upload-policy.spec.ts', 'las rutas de comprobantes no se sirven de forma estática, ni escritas de otra forma'),
+      U('upload.service.spec.ts', 'un autenticado recibe una descarga firmada de 5 minutos, nunca la URL guardada'),
+      U('upload.service.spec.ts', 'un público anterior o una URL externa se devuelven tal cual y sin vencimiento'),
+      U('upload.service.spec.ts', 'firma el archivo propio y lo sirve con su tipo de contenido'),
+      U('upload.service.spec.ts', 'vencido o alterado responde 403 Enlace vencido o no válido'),
+      U('upload.service.spec.ts', 'la clave es propia de cada arranque: otro proceso no acepta el enlace'),
+      U('upload.service.spec.ts', 'un archivo que ya no está responde 404 y nunca se sale de la carpeta de subidas'),
+      U('upload.service.spec.ts', 'fuera del modo local el enlace no existe (404), también en producción sin Cloudinary'),
+      U('challenges.service.spec.ts', 'el enlace se calcula desde la fila del inscrito, también con el reto cerrado'),
+      U('challenges.service.spec.ts', 'sin reto 404, sin inscripción 403 propio y 404 al admin, sin comprobante 404'),
+      U('challenges.controller.spec.ts', 'la propia es para cualquier sesión, la ajena solo para el admin y ninguna se cachea'),
+      U('challenges.controller.spec.ts', 'me se declara antes que :userId para que no se tome como un usuario'),
+      A('payment-proof-access.e2e-spec.ts', 'PROOF: el comprobante no se sirve de forma estática y la foto de actividad sí'),
+      A('payment-proof-access.e2e-spec.ts', 'PROOF: el dueño y el admin reciben un enlace de 5 minutos que entrega el archivo'),
+      A('payment-proof-access.e2e-spec.ts', 'PROOF: otro participante recibe 403 en las dos rutas y no se entera de nada'),
+      A('payment-proof-access.e2e-spec.ts', 'PROOF: sin comprobante o sin reto responde 404'),
+      A('payment-proof-access.e2e-spec.ts', 'PROOF: un enlace vencido o alterado responde 403 Enlace vencido o no válido'),
+      A('payment-proof-access.e2e-spec.ts', 'PROOF: un comprobante externo se devuelve tal cual y con expiresAt null'),
+      A('payment-proof-access.e2e-spec.ts', 'PROOF: con el reto cerrado el comprobante se sigue abriendo'),
+    ],
+  },
+  {
+    id: 'TC-FIN-11', title: 'Ver el comprobante desde la web', priority: 'Alta', type: 'UI', guide: '3.3',
+    pre: ['Participante inscrito en un reto con cuota.'],
+    data: 'Una imagen como comprobante',
+    steps: ['Como participante, subir el comprobante y pulsar "Ver comprobante cargado".', 'Como admin, filtrar Por revisar y pulsar "Ver comprobante de pago".', 'Repetir con la API respondiendo un error.'],
+    expected: [
+      'Se abre una pestaña nueva sin opener con el archivo.',
+      'Si falla, la pestaña se cierra y aparece "No se pudo abrir el comprobante. Intenta de nuevo.".',
+      'Si el navegador bloquea la pestaña, aparece el enlace "Abrir comprobante".',
+    ],
+    auto: [
+      F('payment-proof.test.ts', 'abre la pestaña en el clic, sin opener, y después carga el enlace emitido'),
+      F('payment-proof.test.ts', 'si la API falla cierra la pestaña y avisa en español'),
+      F('payment-proof.test.ts', 'con la pestaña bloqueada devuelve el enlace para abrirlo a mano'),
+      W('20-payment-proofs.spec.ts', 'sube su comprobante y lo abre en una pestaña nueva sin opener'),
+      W('20-payment-proofs.spec.ts', 'si no se puede emitir el enlace cierra la pestaña y avisa'),
+      W('20-payment-proofs.spec.ts', 'abre el comprobante desde Por revisar'),
+    ],
+  },
 
   // ───────────────────────────── UP ─────────────────────────────
   {
@@ -2166,7 +2387,7 @@ export const CASES = [
     steps: ['Firmar sin sesión.', 'Firmar como Ana para activity y payment-proof.', 'Enviar folder, resourceType, un propósito inválido o un id que no es UUID.', 'Firmar como no inscrito, como admin y para un reto inexistente.'],
     expected: ['Sin sesión: 401.', 'Ana recibe 201 con la carpeta <base>/<reto>/<Ana>/<propósito>, los formatos firmados y maxBytes; en desarrollo { local: true, uploadUrl: .../api/upload/local }.', 'Campos de más o valores inválidos: 400.', 'No inscrito y admin: 403 "No participas en este reto"; reto inexistente: 404.'],
     auto: [
-      U('upload.service.spec.ts', 'firma allowed_formats, folder y timestamp, y sube siempre como image'),
+      U('upload.service.spec.ts', 'una foto pública firma allowed_formats, folder y timestamp, y sube siempre como image'),
       U('upload.service.spec.ts', 'el comprobante acepta PDF y respeta UPLOAD_MAX_BYTES'),
       U('upload-policy.spec.ts', 'la carpeta incluye el reto, el usuario y el propósito'),
       U('upload-policy.spec.ts', 'normalizeBase quita barras y rechaza caracteres que romperían las carpetas'),
@@ -2209,7 +2430,7 @@ export const CASES = [
     id: 'TC-UP-04', title: 'Formatos permitidos por propósito', priority: 'Alta', type: 'Seguridad', guide: '4.3',
     pre: ['Ana inscrita en un reto activo.'], data: 'Actividad: heic, jpg, png, webp. Comprobante: además pdf',
     steps: ['Subir un PDF como foto de actividad desde el formulario.', 'Subir un PDF como comprobante desde el inicio.', 'Revisar los mensajes de error de formato y tamaño.'],
-    expected: ['El PDF de actividad muestra "Formato no permitido. Usa JPG, PNG, WEBP o HEIC (PDF solo para comprobantes)" y no se registra nada.', 'El comprobante en PDF se sube y queda el enlace "Ver comprobante cargado".', 'Un archivo mayor que maxBytes muestra "El archivo supera el tamaño máximo (10 MB)" sin subirse.'],
+    expected: ['El PDF de actividad muestra "Formato no permitido. Usa JPG, PNG, WEBP o HEIC (PDF solo para comprobantes)" y no se registra nada.', 'El comprobante en PDF se sube y queda el botón "Ver comprobante cargado".', 'Un archivo mayor que maxBytes muestra "El archivo supera el tamaño máximo (10 MB)" sin subirse.'],
     auto: [
       U('upload-policy.spec.ts', 'formatos exactos por propósito, en orden alfabético'),
       U('upload-policy.spec.ts', 'un comprobante acepta PDF'),
@@ -2323,6 +2544,121 @@ export const CASES = [
     auto: [
       A('asset-cleanup.e2e-spec.ts', 'CLEAN: en modo local lista el archivo huérfano y no el referenciado, sin borrar nada'),
       A('asset-cleanup.e2e-spec.ts', 'CLEAN: sin credenciales de Cloudinary y sin --local sale con código 1 y un mensaje claro'),
+    ],
+  },
+  {
+    id: 'TC-UP-10', title: 'Comprobantes con entrega autenticada', priority: 'Alta', type: 'Seguridad', guide: '4.3',
+    pre: ['Participante de un reto activo.'],
+    data: 'POST /api/upload/sign con payment-proof; comprobante con URL /image/upload/ (Cloudinary)',
+    steps: ['Pedir la firma del comprobante.', 'Enviar un comprobante con una URL pública.', 'Enviar el comprobante autenticado y revisar la URL guardada.'],
+    expected: [
+      'La firma del comprobante incluye type: authenticated y la web lo reenvía tal cual, sin eager.',
+      'La URL pública se rechaza con 400 "El comprobante debe subirse desde la plataforma".',
+      'La URL guardada no tiene el segmento s--…--.',
+    ],
+    auto: [
+      U('upload.service.spec.ts', 'el comprobante firma también type=authenticated y lo devuelve, sin eager'),
+      U('upload-policy.spec.ts', 'un comprobante acepta PDF'),
+      U('upload-policy.spec.ts', 'un comprobante rechaza la URL pública'),
+      U('upload-policy.spec.ts', 'un comprobante rechaza la URL autenticada sin firma de entrega'),
+      U('upload-policy.spec.ts', 'un comprobante rechaza una firma de entrega vacía'),
+      U('upload-policy.spec.ts', 'un comprobante rechaza otra cuenta'),
+      U('upload-policy.spec.ts', 'un comprobante rechaza la URL de otro archivo'),
+      U('upload-policy.spec.ts', 'un comprobante rechaza una query'),
+      U('upload-policy.spec.ts', 'la URL guardada pierde la firma de entrega'),
+      U('upload-policy.spec.ts', 'las demás URL se guardan tal cual'),
+      U('challenges.service.spec.ts', 'guarda la URL sin la firma de entrega y responde sin URL ni id del comprobante'),
+      U('challenges.service.spec.ts', 'rechaza la URL pública de la propia carpeta y no guarda nada'),
+      F('signed-upload.test.ts', 'el comprobante reenvía type tal como llegó firmado'),
+    ],
+  },
+  {
+    id: 'TC-UP-11', title: 'Borrado y huérfanos con los dos tipos de entrega', priority: 'Media', type: 'Funcional', guide: '8.4',
+    pre: ['Comprobantes autenticados y públicos anteriores (Cloudinary).'],
+    data: 'deleteAsset; node scripts/cloudinary-orphans.mjs',
+    steps: ['Borrar un comprobante autenticado, uno público anterior y uno inexistente.', 'Generar el reporte de huérfanos.'],
+    expected: [
+      'El comprobante se borra como authenticated y, si no está, como upload; not_found solo si no está en ninguno.',
+      'El reporte lista los archivos de los dos tipos de entrega con su tipo; el humo en modo local sigue igual.',
+    ],
+    auto: [
+      U('upload.service.spec.ts', 'un comprobante se borra como authenticated'),
+      U('upload.service.spec.ts', 'un comprobante público anterior se borra al reintentar como upload'),
+      U('upload.service.spec.ts', 'un comprobante que no está en ningún tipo no existía, y un error no se reintenta'),
+      R('cloudinary-assets.test.mjs', 'el reporte lista los archivos públicos y autenticados, con su tipo de entrega'),
+      A('asset-cleanup.e2e-spec.ts', 'CLEAN: en modo local lista el archivo huérfano y no el referenciado, sin borrar nada'),
+    ],
+  },
+  {
+    id: 'TC-UP-12', title: 'Firma según la privacidad elegida', priority: 'Alta', type: 'Seguridad', guide: '4.2',
+    pre: ['Participante inscrito en un reto activo.'],
+    data: 'POST /api/upload/sign con visibility ausente, private y public',
+    steps: [
+      'Pedir la firma activity sin visibility, con private y con public.',
+      'Pedir payment-proof con public.',
+      'Enviar a la web la firma y subir el archivo.',
+    ],
+    expected: [
+      'Sin valor y con private la firma incluye type: authenticated y eager; con public no incluye ninguno.',
+      'El comprobante público responde 400 "Los comprobantes siempre son privados"; otro valor responde 400.',
+      'La web reenvía type y eager tal como llegaron firmados.',
+    ],
+    auto: [
+      U('upload.service.spec.ts', 'una foto privada (por defecto) firma además eager y type=authenticated, y los devuelve'),
+      U('upload.service.spec.ts', 'una foto pública firma allowed_formats, folder y timestamp, y sube siempre como image'),
+      U('upload.service.spec.ts', 'un comprobante público responde 400'),
+      F('signed-upload.test.ts', 'una foto privada reenvía type y eager tal como llegaron firmados'),
+      F('signed-upload.test.ts', 'una foto no privada no lleva type ni eager'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: la firma sigue la privacidad elegida y un comprobante público responde 400'),
+    ],
+  },
+  {
+    id: 'TC-UP-13', title: 'Propiedad con las dos formas de entrega', priority: 'Alta', type: 'Seguridad', guide: '4.2',
+    pre: ['Participante con archivos en su carpeta de actividad.'],
+    data: 'URL pública y autenticada (Cloudinary); ruta pública y privada (local)',
+    steps: [
+      'Registrar con cada forma de URL de la carpeta propia.',
+      'Probar otra carpeta, otro tipo de entrega y una URL alterada.',
+    ],
+    expected: [
+      'Se aceptan la URL pública y la autenticada de la carpeta propia.',
+      'Lo demás responde 400 "La foto debe subirse desde la plataforma".',
+      'La URL privada se guarda sin el segmento s--…--.',
+    ],
+    auto: [
+      U('upload-policy.spec.ts', 'una foto de actividad admite la entrega pública y la autenticada de la carpeta propia'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza otro tipo de entrega'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza la autenticada sin firma de entrega'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza una firma de entrega en la ruta pública'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza una firma de entrega vacía'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza una transformación en la ruta'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza la autenticada de otra carpeta'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza la autenticada con otra cuenta'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza un PDF autenticado'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza una query en la autenticada'),
+      U('upload-policy.spec.ts', 'acepta la ruta pública y la privada del simulador, y ninguna otra carpeta'),
+      U('upload-policy.spec.ts', 'una carpeta base que empiece por _private se rechaza'),
+      U('upload.service.spec.ts', 'type=authenticated guarda en _private y devuelve la ruta privada; sin él, la pública'),
+      U('activities.service.spec.ts', 'guarda una foto autenticada sin su firma de entrega'),
+    ],
+  },
+  {
+    id: 'TC-UP-14', title: 'Borrado y huérfanos de fotos privadas', priority: 'Media', type: 'Funcional', guide: '8.4',
+    pre: ['Fotos privadas y públicas guardadas.'],
+    data: 'deleteAsset; node scripts/cloudinary-orphans.mjs --local',
+    steps: [
+      'Borrar una foto privada, una pública y una inexistente.',
+      'Generar el reporte local con un huérfano privado.',
+    ],
+    expected: [
+      'deleteAsset prueba authenticated y después upload; en modo local busca primero en _private.',
+      'El reporte local lista los archivos privados con su tipo.',
+    ],
+    auto: [
+      U('upload.service.spec.ts', 'ok es borrado, not found es no existía, otro resultado lanza y los errores de red se propagan'),
+      U('upload.service.spec.ts', 'busca primero entre los privados y después entre los públicos'),
+      R('local-assets.test.mjs', 'huérfanos locales: lista los archivos públicos y los privados con el mismo id'),
+      R('local-assets.test.mjs', 'huérfanos locales: sin carpeta de subidas no hay nada que listar'),
     ],
   },
 
@@ -2754,6 +3090,80 @@ export const CASES = [
       'No queda ninguna base reto_restore_check_*.',
     ],
     manual: { date: '2026-11-06', result: 'Aprobado', evidence: 'base de origen temporal (3 tablas, 52 filas): OK exit 0 x2; destino example.com exit 2 sin archivos; mismo origen y destino exit 2; --file OK exit 0; volcado truncado FALLO exit 1; sin bases reto_restore_check_* al final' },
+  },
+
+  {
+    id: 'TC-HEALTH-07', title: 'El servicio único arranca, responde y se detiene en orden', priority: 'Alta', type: 'Funcional', guide: '8.1',
+    pre: ['Imagen del servicio único construida y base local en marcha (prueba manual); node >= 22 (pruebas automáticas).'],
+    data: 'scripts/start-prod.mjs con hijos falsos; contenedor con --memory=512m --cpus=0.2; docker kill --signal=SIGTERM',
+    steps: [
+      'Arrancar el supervisor: migra, arranca la API en loopback, espera /api/health y arranca la web.',
+      'Con el contenedor real, pedir / y /api/health por el puerto público.',
+      'Enviar SIGTERM al contenedor y leer sus logs.',
+    ],
+    expected: [
+      'La migración corre antes que las aplicaciones; si falla sale con su código y no arranca nada; si la API no responde 200 en 60 s sale con 1 sin arrancar la web.',
+      'La web recibe un entorno sin DATABASE_URL, JWT_*, CLOUDINARY_API_SECRET ni SEED_*; los heaps van acotados (224 y 160 MB).',
+      'SIGTERM llega a ambos procesos, los logs muestran "Conexión a la base cerrada" y el contenedor sale con 0; un proceso que ignora SIGTERM recibe SIGKILL pasado el plazo.',
+      'Sin la variable HOST la API escucha en todas las interfaces; con HOST=127.0.0.1 solo en loopback.',
+      'Falta connection_limit en producción: aviso sin la URL ni las credenciales.',
+      'La web recibe API_INTERNAL_URL con el puerto de la API, así que el proxy de /api usa el plazo de 60 s.',
+      'El build borra los binarios SWC de la otra libc y frontend/.next/cache para que el disco quede por debajo del plan.',
+      'El build instala con npm ci --include=dev (también con NODE_ENV=production) y poda a producción después; la prueba de humo con --skip-limit omite el límite de login e indica que no se verificó.',
+      'El build compila el seed a dist-seed/ antes de podar las devDependencies: tras el build, `cd backend && npm run seed:prod` crea el administrador sin ts-node y es idempotente.',
+    ],
+    auto: [
+      U('http.spec.ts', 'sin HOST o vacío escucha en todas las interfaces (undefined)'),
+      U('http.spec.ts', 'con HOST usa esa interfaz, sin espacios'),
+      R('supervisor.test.mjs', 'migra, espera /api/health 200 y solo entonces arranca la web'),
+      R('supervisor.test.mjs', 'si la migración falla sale con su código y no arranca ni la API ni la web'),
+      R('supervisor.test.mjs', 'si la API no responde 200 a tiempo sale con 1, detiene la API y no arranca la web'),
+      R('supervisor.test.mjs', 'SIGTERM se reenvía a ambos hijos, sale 0 dentro del plazo y una segunda señal se ignora'),
+      R('supervisor.test.mjs', 'SIGINT también se reenvía'),
+      R('supervisor.test.mjs', 'si un hijo ignora SIGTERM pasado el plazo se envía SIGKILL y sale 1'),
+      R('supervisor.test.mjs', 'el entorno de la web no lleva DATABASE_URL, JWT_*, CLOUDINARY_API_SECRET ni SEED_*'),
+      R('supervisor.test.mjs', 'un proceso web real arrancado por el supervisor no recibe los secretos'),
+      R('supervisor.test.mjs', 'TRUST_PROXY vale 1 solo si no está definido; un valor del panel gana'),
+      R('supervisor.test.mjs', 'la web recibe API_INTERNAL_URL con el puerto de la API y con él el proxyTimeout de 60 s'),
+      R('prune.test.mjs', 'con glibc borra solo los binarios SWC de musl'),
+      R('prune.test.mjs', 'con musl borra solo los binarios SWC de gnu'),
+      R('prune.test.mjs', 'no toca otros paquetes ni plataformas y no falla si no hay binarios'),
+      R('prune.test.mjs', 'el runtime se detecta como un booleano'),
+      R('build-steps.test.mjs', 'los dos npm ci instalan las devDependencies aunque NODE_ENV=production'),
+      R('build-steps.test.mjs', 'cada npm ci va antes de su compilación y el prune --omit=dev después'),
+      R('build-steps.test.mjs', 'el next build recibe las variables de la web y los demás pasos no'),
+      R('smoke-options.test.mjs', 'sin flags conserva el comportamiento por omisión: URL sin barra final y límite verificado'),
+      R('smoke-options.test.mjs', '--skip-limit omite el límite de login antes o después de la URL'),
+      R('smoke-options.test.mjs', 'una URL inválida, ausente o un flag desconocido dan error de uso'),
+      R('smoke-options.test.mjs', 'el resumen de omitidos dice cuántos fueron y que el límite NO se verificó; sin omitir no dice nada'),
+      R('smoke-limit-cases.test.mjs', 'el conteo de omitidos que informa el resumen sale de las comprobaciones reales del límite'),
+      R('build-steps.test.mjs', 'compila el seed de producción antes de podar las devDependencies'),
+      R('build-steps.test.mjs', 'el seed se compila después del nest build y de prisma generate'),
+      R('build-steps.test.mjs', 'conserva npm ci, prisma generate, nest build y la poda del backend'),
+      R('supervisor.test.mjs', 'la API escucha en loopback con puerto y heap por omisión; la web en 0.0.0.0 con su heap'),
+      R('supervisor.test.mjs', 'en producción sin connection_limit hay un aviso que no contiene la URL, el usuario ni la clave'),
+      R('supervisor.test.mjs', 'sin aviso con connection_limit, fuera de producción o sin DATABASE_URL'),
+      F('deploy-config.test.ts', 'sin API_INTERNAL_URL no hay reescritura de /api'),
+      F('deploy-config.test.ts', 'con API_INTERNAL_URL hay una sola regla /api/:path* hacia la API'),
+      F('deploy-config.test.ts', 'apiBaseUrl en el navegador usa NEXT_PUBLIC_API_URL tal cual (puede ser relativa)'),
+      F('deploy-config.test.ts', 'apiBaseUrl en el servidor nunca devuelve una URL relativa'),
+    ],
+  },
+  {
+    id: 'TC-HEALTH-08', title: 'Si un proceso del servicio único muere, el contenedor termina', priority: 'Alta', type: 'Funcional', guide: '8.1',
+    pre: ['Imagen del servicio único corriendo (prueba manual).'],
+    data: 'hijos falsos que salen con 0, 1 o por señal; docker exec ... kill <pid de la API>',
+    steps: ['Con ambos procesos arriba, terminar la API (o la web) con cualquier código.', 'Observar el contenedor.'],
+    expected: [
+      'El supervisor registra qué proceso terminó y con qué código, detiene al otro y sale distinto de cero en menos de 10 s, para que la plataforma reinicie el servicio.',
+    ],
+    auto: [
+      R('supervisor.test.mjs', 'la API sale con 0: detiene al otro y sale distinto de cero'),
+      R('supervisor.test.mjs', 'la API sale con 1: detiene al otro y sale distinto de cero'),
+      R('supervisor.test.mjs', 'la web sale con 0: detiene al otro y sale distinto de cero'),
+      R('supervisor.test.mjs', 'la web sale con 3: detiene al otro y sale distinto de cero'),
+      R('supervisor.test.mjs', 'la web muere por una señal: detiene al otro y sale distinto de cero'),
+    ],
   },
 
   // ───────────────────────────── PAR ─────────────────────────────

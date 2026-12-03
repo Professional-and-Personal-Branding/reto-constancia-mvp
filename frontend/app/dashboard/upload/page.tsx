@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useRef } from 'react';
+import { Suspense, useId, useState, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -11,6 +11,15 @@ import { useActiveChallenge } from '@/lib/use-active-challenge';
 import { formatDay, isoToday, toDayKey } from '@/lib/dates';
 import { dateHint, resolveUploadDate, uploadDateBounds } from '@/lib/calendar';
 import {
+  PRIVACY_LEGEND,
+  PRIVATE_HELP,
+  PRIVATE_LABEL,
+  PUBLIC_LABEL,
+  publicPhotoWarning,
+  STORED_PRIVACY_HINT,
+  storedPrivacyLabel,
+} from '@/lib/photo-privacy';
+import {
   buildResubmissionPhotos,
   canResubmit,
   clearSlot,
@@ -18,9 +27,10 @@ import {
   removeOther,
   slotsFromPhotos,
   type SlotPhoto,
+  type StoredPhoto,
   type StoredSlots,
 } from '@/lib/resubmission';
-import type { DailyActivity, ExerciseType, MyCalendar, PhotoType } from '@/lib/types';
+import type { DailyActivity, ExerciseType, MyCalendar, PhotoType, PhotoVisibility } from '@/lib/types';
 
 interface PhotoSlot {
   file: File | null;
@@ -129,6 +139,9 @@ function ActivityForm({ resubmit }: { resubmit?: DailyActivity }) {
 
   const [activityPhoto, setActivityPhoto] = useState<PhotoSlot>(emptySlot('ACTIVITY'));
   const [heartRatePhoto, setHeartRatePhoto] = useState<PhotoSlot>(emptySlot('HEART_RATE'));
+  // Privacidad de cada archivo nuevo: privada salvo que la persona elija otra cosa (no se recuerda)
+  const [activityVisibility, setActivityVisibility] = useState<PhotoVisibility>('private');
+  const [heartRateVisibility, setHeartRateVisibility] = useState<PhotoVisibility>('private');
   // Fotos ya guardadas de la actividad (solo en el reenvío): se conservan, se quitan o se reemplazan
   const [stored, setStored] = useState<StoredSlots>(() =>
     slotsFromPhotos(resubmit ? resubmit.photos : []),
@@ -148,14 +161,24 @@ function ActivityForm({ resubmit }: { resubmit?: DailyActivity }) {
       let uploadedActivity: SlotPhoto | null = null;
       if (activityPhoto.file) {
         setProgress('Subiendo foto de actividad…');
-        const main = await uploadToCloudinary(activityPhoto.file, challengeId, 'activity');
+        const main = await uploadToCloudinary(
+          activityPhoto.file,
+          challengeId,
+          'activity',
+          activityVisibility,
+        );
         uploadedActivity = { url: main.url, cloudinaryId: main.cloudinaryId, type: 'ACTIVITY' };
       }
 
       let uploadedHr: SlotPhoto | null = null;
       if (heartRatePhoto.file) {
         setProgress('Subiendo captura de FC…');
-        const hr = await uploadToCloudinary(heartRatePhoto.file, challengeId, 'activity');
+        const hr = await uploadToCloudinary(
+          heartRatePhoto.file,
+          challengeId,
+          'activity',
+          heartRateVisibility,
+        );
         uploadedHr = { url: hr.url, cloudinaryId: hr.cloudinaryId, type: 'HEART_RATE' };
       }
 
@@ -411,6 +434,9 @@ function ActivityForm({ resubmit }: { resubmit?: DailyActivity }) {
           label="Foto del entrenamiento"
           required
           slot={activityPhoto}
+          type="ACTIVITY"
+          visibility={activityVisibility}
+          onVisibility={setActivityVisibility}
           existing={resubmit ? stored.activity : null}
           onChange={handleFileChange('activity')}
           onClear={() => setActivityPhoto(emptySlot('ACTIVITY'))}
@@ -425,6 +451,9 @@ function ActivityForm({ resubmit }: { resubmit?: DailyActivity }) {
         <PhotoField
           label="Captura de frecuencia cardíaca"
           slot={heartRatePhoto}
+          type="HEART_RATE"
+          visibility={heartRateVisibility}
+          onVisibility={setHeartRateVisibility}
           existing={resubmit ? stored.hr : null}
           onChange={handleFileChange('hr')}
           onClear={() => setHeartRatePhoto(emptySlot('HEART_RATE'))}
@@ -444,10 +473,11 @@ function ActivityForm({ resubmit }: { resubmit?: DailyActivity }) {
                 <li key={p.cloudinaryId} className="space-y-1.5">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={p.url}
+                    src={p.thumbUrl}
                     alt={`Otra foto (${PHOTO_TYPE_LABEL[p.type]})`}
                     className="w-full h-28 object-cover rounded-md border border-line"
                   />
+                  <StoredPrivacy isPrivate={p.isPrivate} />
                   <div className="flex items-center justify-between gap-2 text-xs text-ink-mute">
                     <span>{PHOTO_TYPE_LABEL[p.type]}</span>
                     <button
@@ -515,10 +545,74 @@ function ActivityForm({ resubmit }: { resubmit?: DailyActivity }) {
   );
 }
 
+/** Privacidad de una foto guardada: se informa, no se cambia. */
+function StoredPrivacy({ isPrivate }: { isPrivate: boolean }) {
+  return (
+    <p className="text-xs text-ink-dim">
+      <span className="font-semibold">{storedPrivacyLabel(isPrivate)}</span>. {STORED_PRIVACY_HINT}
+    </p>
+  );
+}
+
+/** Selector de privacidad de un archivo nuevo, con la advertencia de la opción no privada. */
+function PrivacyChoice({
+  type,
+  value,
+  onChange,
+}: {
+  type: PhotoType;
+  value: PhotoVisibility;
+  onChange: (value: PhotoVisibility) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="mt-2 space-y-1.5 text-sm">
+      <fieldset className="space-y-1.5">
+        <legend className="text-ink-dim">{PRIVACY_LEGEND}</legend>
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="radio"
+            name={id}
+            checked={value === 'private'}
+            onChange={() => onChange('private')}
+            aria-describedby={`${id}-help`}
+            className="accent-accent"
+          />
+          {PRIVATE_LABEL}
+        </label>
+        <p id={`${id}-help`} className="text-xs text-ink-mute pl-6">
+          {PRIVATE_HELP}
+        </p>
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="radio"
+            name={id}
+            checked={value === 'public'}
+            onChange={() => onChange('public')}
+            className="accent-accent"
+          />
+          {PUBLIC_LABEL}
+        </label>
+      </fieldset>
+      {/* La región existe siempre para que el aviso se anuncie al aparecer */}
+      <div role="status">
+        {value === 'public' && (
+          <p className="text-warn bg-warn/10 border border-warn/30 rounded-md px-3 py-2">
+            {publicPhotoWarning(type)}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function PhotoField({
   label,
   required,
   slot,
+  type,
+  visibility,
+  onVisibility,
   existing,
   onChange,
   onClear,
@@ -529,8 +623,11 @@ function PhotoField({
   label: string;
   required?: boolean;
   slot: PhotoSlot;
+  type: PhotoType;
+  visibility: PhotoVisibility;
+  onVisibility: (value: PhotoVisibility) => void;
   /** Foto ya guardada de la actividad (reenvío); se muestra con vista previa remota */
-  existing?: SlotPhoto | null;
+  existing?: StoredPhoto | null;
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onClear: () => void;
   onClearExisting?: () => void;
@@ -566,7 +663,7 @@ function PhotoField({
           <div className="relative">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={existing.url}
+              src={existing.thumbUrl}
               alt={`${label} guardada`}
               className="w-full max-h-64 object-cover rounded-md border border-line"
             />
@@ -578,6 +675,7 @@ function PhotoField({
               Quitar
             </button>
           </div>
+          <StoredPrivacy isPrivate={existing.isPrivate} />
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -612,6 +710,9 @@ function PhotoField({
         aria-label={label}
         onChange={onChange}
       />
+      {(slot.preview || !existing) && (
+        <PrivacyChoice type={type} value={visibility} onChange={onVisibility} />
+      )}
     </div>
   );
 }
