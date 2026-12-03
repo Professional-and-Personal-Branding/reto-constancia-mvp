@@ -39,5 +39,5 @@
 - [x] 5.2 `docs/security-owasp.md` (photo access and the accepted risk), `docs/architecture.md` (endpoint table), guide (privacy selector with its warning, validation queue, resubmission, import note), CHANGELOG `[Sin publicar]` (contract change, no migration, no variables)
 - [x] 5.3 QA catalog: TC-UP-12 to TC-UP-14, TC-ACT-32 to TC-ACT-35 and TC-SEC-18 as designed
 - [x] 5.4 Reset the DB; `node scripts/run-tests.mjs` (13/13); reset the DB; `node scripts/validate-test-cases.mjs` ("Pruebas sin caso: 0"); `openspec validate --all --strict`; record in `docs/testing.md`
-- [ ] 5.5 PR to `develop` with the 3 CI jobs green; the owner merges; archive after #127 in the next release
+- [x] 5.5 PR to `develop` with the 3 CI jobs green; the owner merges; archive after #127 in the next release
 - [ ] 5.6 On the real account, before the first real photo: V10 to V16 and the D14 count (owner, with the runbook)
