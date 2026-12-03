@@ -151,6 +151,23 @@ Testing Library, y el corredor ya tiene dónde enchufarlas.
 Cada release se valida corriendo la batería completa en local antes de desplegar. Se anota
 aquí la versión, la fecha, el entorno y el resultado por suite.
 
+### 2026-12-03 · v1.16.0 con comprobantes y fotos privadas (#127 y #128)
+
+La 1.16.0 verificada el 2026-12-02 no llegó a etiquetarse; se le suman estos dos cambios antes de publicarla.
+Entorno: Windows 11, Node 22.23.1, Postgres 16 en Docker (puerto 5433). Base reiniciada con
+`npx prisma migrate reset --force` antes de la batería y antes del validador. Sin migraciones, dependencias ni
+variables nuevas. `npm ci` en `backend/`, `frontend/` y `e2e/`; `npm audit --omit=dev`: 0 avisos en los tres.
+
+**Batería** (`node scripts/run-tests.mjs`): **14 de 14 pasos en verde** a la primera.
+
+**Catálogo** (`node scripts/validate-test-cases.mjs`, commit `87cfc4d`): **186 de 186 casos aprobados** (183
+automatizados, 3 manuales) con 1067 pruebas y 0 fallidas; "Pruebas sin caso: 0". `openspec validate --all --strict`
+(CLI 1.14.0): 20 de 20, tras archivar `private-payment-proofs` y `private-activity-photos`. Siguen activos
+`single-service-deploy` y `edit-pending-activity`, que no forman parte de esta versión.
+
+**Pendiente en la cuenta real** (no automatizable): los dos conteos de archivos públicos y las verificaciones V6 a
+V16 de [`runbook-despliegue.md`](./runbook-despliegue.md) (tarea 5.6 de cada cambio archivado).
+
 ### 2026-12-03 · rama `feature/private-activity-photos-impl` (fotos de actividad privadas)
 
 Entorno: Windows 11, Node 22.23.1, Postgres 16 en Docker (puerto 5433). Base reiniciada con

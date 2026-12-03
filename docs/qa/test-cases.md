@@ -1,7 +1,7 @@
 # Catálogo de casos de prueba
 
 > Documento generado por `node scripts/validate-test-cases.mjs` a partir de [catalog.mjs](catalog.mjs). No lo edites a mano: cambia el catálogo y vuelve a validar.
-> Última validación: **2026-12-03** · rama `feature/private-activity-photos-impl` · commit `69a8e27`. Detalle en [validation-report.md](validation-report.md).
+> Última validación: **2026-12-03** · rama `chore/release-1.16.0-privacy` · commit `87cfc4d`. Detalle en [validation-report.md](validation-report.md).
 
 **186 casos** · 186 aprobados · 0 fallidos · 0 con limitación conocida · 183 automatizados.
 
