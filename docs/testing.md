@@ -81,6 +81,7 @@ La primera vez, instala también el navegador de Playwright:
 | `challenge-finance.e2e-spec.ts` | Resumen financiero, estados de pago, cola de comprobantes, payout, permisos |
 | `challenge-scoring.e2e-spec.ts` | Puntaje configurable, mínimo para calificar, desempates, validación de configuración |
 | `import-sheet.e2e-spec.ts` | Importación desde Google Sheets con un cliente falso (CI no habla con Google) |
+| `activity-photo-access.e2e-spec.ts` | Privacidad de las fotos de actividad en modo local (`PHOTO:`): firma según la elección, foto privada fuera de la ruta estática, miniaturas y vista con enlaces que vencen, 403/404 y cambio de privacidad solo volviendo a subir |
 | `payment-proof-access.e2e-spec.ts` | Comprobantes privados en modo local (`PROOF:`): ruta estática bloqueada, enlace temporal para el dueño y el admin, 403/404, enlace vencido o alterado y respuestas sin URL ni id |
 
 Cada suite e2e crea sus propios datos con un año propio (2096 a 2201) y los borra al

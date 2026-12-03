@@ -202,6 +202,22 @@ Haz la prueba de humo de §3 completa y además:
         `UPLOAD_DELETE_REPLACED_PROOFS`.
   - **V9:** `node scripts/cloudinary-orphans.mjs` (§5.3) lista un comprobante autenticado sin
         referencia, con entrega `authenticated` y categoría `payment-proof`.
+- [ ] **Fotos privadas en la cuenta real (V10 a V16), antes de la primera foto real.**
+  - **V10:** una subida de foto privada devuelve una `secure_url` `authenticated` y un arreglo `eager`
+        con dos entradas; cambiar `eager` o `type` en DevTools responde "Invalid Signature"; una subida
+        «No privada» devuelve una URL `/image/upload/`.
+  - **V11:** en la web, la miniatura y "Ver foto" de una foto privada responden 200 `image/jpeg` (la API
+        pide cada variante con una URL de entrega firmada); esa misma URL con otra transformación responde
+        4xx. Si una derivada falta, no aceptar fotos hasta resolverlo (plan en el diseño del cambio
+        `private-activity-photos`).
+  - **V12:** un HEIC privado de 10 MB se sube en menos de 15 s desde un teléfono (las derivadas se
+        generan en la misma subida). Si no, evaluar `eager_async`.
+  - **V13:** `destroy` con `type: 'authenticated'` e `invalidate: true` elimina el archivo y sus derivadas.
+  - **V14:** el reporte de huérfanos lista una foto privada sin referencia con categoría `activity`.
+  - **V15:** tras una semana de pruebas, el panel de uso muestra cerca de dos transformaciones por foto
+        y repetir la descarga de una miniatura privada muestra un acierto de CDN en las cabeceras del origen.
+  - **V16:** *Strict Transformations* está **desactivado** en la cuenta y la miniatura pública de una foto
+        «No privada» responde 200.
 - [ ] Dos usuarios desde redes distintas no comparten el límite de firmas: si uno llega al 429
       de `/api/upload/sign` y el otro también, revisar `TRUST_PROXY` (por omisión `1`, valor a confirmar
       en la fase 1).
@@ -248,6 +264,20 @@ nombre con `to_type: authenticated` e `invalidate: true`, y actualiza el `paymen
 `https://res.cloudinary.com/<cloud>/image/authenticated/v<n>/<id>.<ext>`, **sin** el segmento `s--…--`.
 El comprobante conserva su id y su fecha de subida, así que su estado de revisión no cambia. Después,
 antes del primer comprobante real, corre V6 a V9 (§1.6).
+
+**Versión con fotos privadas:** no trae migraciones, dependencias ni variables nuevas, pero cambia el
+contrato de la API (API y web van juntas). Va junto con los comprobantes privados o después. **Antes de
+desplegarla por primera vez**, cuenta las fotos públicas que ya existan en la base de producción (solo
+lee):
+
+```sql
+SELECT count(*) FROM "ActivityPhoto" WHERE url LIKE '%/image/upload/%';
+```
+
+**Se espera 0.** Si no es 0 no se migra nada: esas fotos quedan como «No privada» (la privacidad no se
+cambia después de subir) y el dueño decide si pide a esos participantes que las vuelvan a subir como
+privadas. Los archivos de prueba de la cuenta real se buscan con el reporte de huérfanos y se borran a
+mano. Antes de la primera foto real, corre V10 a V16 (§1.6).
 
 **Migraciones:** se aplican solas en el arranque, antes de la API (el supervisor corre `prisma migrate deploy` y no arranca nada si falla). Son
 solo hacia adelante. Si la versión trae alguna, corre el respaldo verificado de §5.1 y despliega solo con `OK`, antes del paso 3. **La 1.15.0 trae una migración** (historial de rechazos, ver §4): sin respaldo verificado con `OK` no se despliega.
@@ -360,6 +390,13 @@ al volver a desplegar la versión se recupera el acceso y no se pierde nada. Con
 `UPLOAD_DELETE_REPLACED_PROOFS=true`, la anterior responde `not_found` para esos archivos y los
 conserva, y su reporte de huérfanos no los lista.
 
+**Volver atrás desde la versión con fotos privadas** (sin migraciones: solo se redespliega el código).
+Todas las subidas vuelven a ser públicas y las fotos no privadas se abren como antes. **Las privadas
+subidas con esta versión se ven rotas en la web anterior** (se guardaron sin la firma de entrega); el
+administrador puede verlas en la Media Library de Cloudinary y al volver a desplegar la versión se
+recupera el acceso: no se pierde nada. La versión anterior responde `not_found` al borrarlas y las
+conserva; el reporte de huérfanos de Cloudinary las sigue listando.
+
 ---
 
 ## 5. Datos
@@ -434,6 +471,11 @@ Una vez al mes:
 
    Cada comprobante que se abre es una descarga autenticada: no pasa por la CDN y consume cerca del
    doble de ancho de banda, así que cuenta dentro del uso del paso 1.
+
+   Costo estimado de las fotos (30 participantes, 22 actividades al mes, 2 fotos cada una): dos
+   derivadas por foto y cerca de 3 a 4 créditos al mes de los 25 del plan gratuito, privadas o no, más
+   ~0,33 GB de derivadas almacenadas por mes. Las privadas pasan además por la API (~0,3 GB de salida
+   al mes).
 3. Decidir a mano: borrar desde la Media Library de Cloudinary las fotos huérfanas (`activity`).
    Los `payment-proof` y `legacy` se revisan uno por uno antes de borrar; ante la duda, se
    conservan. El reporte no tiene opción de borrado.
