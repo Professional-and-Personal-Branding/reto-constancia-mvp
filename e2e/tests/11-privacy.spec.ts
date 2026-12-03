@@ -28,6 +28,8 @@ const BRUNO = 'bruno@reto.local';
 const PAYMENT_KEYS = ['paid', 'paidAt', 'amountPaid', 'hasPaymentProof', 'paymentProofUrl', 'paymentProofCloudinaryId', 'paymentProofUploadedAt'];
 const OWN_KEYS = ['amountPaid', 'hasPaymentProof', 'joinedAt', 'paid', 'paidAt', 'paymentProofUploadedAt', 'paymentStatus'];
 
+const PHOTO_KEYS = ['activityId', 'cloudinaryId', 'id', 'isPrivate', 'thumbUrl', 'type', 'uploadedAt', 'url'];
+
 let challengeId = '';
 let brunoId = '';
 let brunoActivityId = '';
@@ -122,6 +124,23 @@ test.describe('API', () => {
     expect(other.body.message).toBe('No puedes ver esta actividad');
     expect((await api('GET', `/activities/${anaActivityId}`, { token: tokens().participant })).status).toBe(200);
     expect((await api('GET', `/activities/${brunoActivityId}`, { token: tokens().admin })).status).toBe(200);
+  });
+
+  test('cada foto lleva isPrivate y thumbUrl y un participante solo recibe las suyas', async () => {
+    const mine = await api<{ userId: string; photos: Record<string, unknown>[] }[]>(
+      'GET',
+      `/activities/me?challengeId=${challengeId}`,
+      { token: tokens().participant },
+    );
+    expect(mine.body.map((a) => a.userId)).toEqual([tokens().participantId]);
+    for (const photo of mine.body[0].photos) expect(Object.keys(photo).sort()).toEqual(PHOTO_KEYS);
+    // La actividad importada de Bruno conserva su URL externa como miniatura
+    const other = await api<{ photos: { url: string; thumbUrl: string; isPrivate: boolean }[] }>(
+      'GET',
+      `/activities/${brunoActivityId}`,
+      { token: tokens().admin },
+    );
+    expect(other.body.photos[0]).toMatchObject({ isPrivate: false, thumbUrl: other.body.photos[0].url });
   });
 
   test('el admin conserva emails y pagos en el ranking y en la lista de activos', async () => {

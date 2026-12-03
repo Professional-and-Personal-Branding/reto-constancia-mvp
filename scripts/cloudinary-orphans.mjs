@@ -1,6 +1,7 @@
 /**
  * Reporte de archivos huérfanos (cambio upload-asset-cleanup): archivos guardados que ninguna
- * foto de actividad ni comprobante de pago referencia, con entrega pública o autenticada.
+ * foto de actividad ni comprobante de pago referencia, con entrega pública o autenticada (en
+ * modo local, guardados como públicos o privados).
  * Solo lee: no tiene opción de borrado; qué hacer con cada archivo lo decide una persona
  * (runbook, mantenimiento mensual).
  *
@@ -14,12 +15,12 @@
  * Categorías: activity, payment-proof o legacy (id que no sigue <base>/<reto>/<usuario>/<uso>/).
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { listCloudinaryAssets } from './lib/cloudinary-assets.mjs';
+import { listLocalAssets } from './lib/local-assets.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BACKEND = join(ROOT, 'backend');
@@ -65,32 +66,6 @@ async function referencedIds(env, requireBackend) {
   }
 }
 
-async function localAssets(base) {
-  const uploads = join(BACKEND, 'uploads');
-  const root = join(uploads, ...base.split('/'));
-  const out = [];
-  async function walk(dir) {
-    let entries;
-    try {
-      entries = await readdir(dir, { withFileTypes: true });
-    } catch (e) {
-      if (e.code === 'ENOENT') return;
-      throw e;
-    }
-    for (const entry of entries) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) await walk(path);
-      else if (entry.isFile()) {
-        const info = await stat(path);
-        const rel = relative(uploads, path).split(sep).join('/');
-        out.push({ id: rel.slice(0, rel.length - extname(rel).length), bytes: info.size, createdAt: info.mtime.toISOString() });
-      }
-    }
-  }
-  await walk(root);
-  return out;
-}
-
 const mb = (bytes) => (bytes / 1024 / 1024).toFixed(2);
 
 async function main() {
@@ -118,7 +93,7 @@ async function main() {
 
   const [referenced, assets] = await Promise.all([
     referencedIds(env, requireBackend),
-    LOCAL ? localAssets(base) : listCloudinaryAssets(cloudinary, base),
+    LOCAL ? listLocalAssets(join(BACKEND, 'uploads'), base) : listCloudinaryAssets(cloudinary, base),
   ]);
   const orphans = assets
     .filter((a) => !referenced.has(a.id))
@@ -134,8 +109,8 @@ async function main() {
   console.log(`Origen: ${LOCAL ? 'carpeta local backend/uploads' : 'Cloudinary'} · carpeta ${base}/`);
   console.log(`Archivos revisados: ${assets.length} · huérfanos: ${orphans.length} · ${mb(totalBytes)} MB`);
   if (orphans.length) {
-    // `entrega` solo existe en Cloudinary (upload o authenticated)
-    console.table(orphans.map((a) => ({ id: a.id, ...(a.type && { entrega: a.type }), MB: mb(a.bytes), fecha: a.createdAt.slice(0, 10), categoria: a.category })));
+    // `entrega`: upload o authenticated en Cloudinary; public o private en modo local
+    console.table(orphans.map((a) => ({ id: a.id, entrega: a.type, MB: mb(a.bytes), fecha: a.createdAt.slice(0, 10), categoria: a.category })));
   }
   if (usage) {
     const pct = usage.credits?.used_percent ?? usage.storage?.used_percent;
