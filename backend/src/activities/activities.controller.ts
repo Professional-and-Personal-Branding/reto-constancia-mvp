@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -89,6 +90,19 @@ export class ActivitiesController {
   @ApiResponse({ status: 404, description: 'Actividad no encontrada' })
   findOne(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.activities.findOneForViewer(id, user.sub, user.role);
+  }
+
+  @Get(':id/photos/:photoId/link')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Enlace para ver una foto en tamaño de vista (dueño o admin)' })
+  @ApiResponse({ status: 403, description: 'No puedes ver esta actividad' })
+  @ApiResponse({ status: 404, description: 'Actividad no encontrada | Foto no encontrada' })
+  photoLink(
+    @Param('id') id: string,
+    @Param('photoId') photoId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.activities.photoLink(id, photoId, user.sub, user.role);
   }
 
   @Post(':id/validate')

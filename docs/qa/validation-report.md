@@ -1,45 +1,45 @@
 # Reporte de validación de casos de prueba
 
-- **Fecha:** 2026-12-03 00:12 (UTC)
-- **Código:** rama `release/1.16.0`, commit `dc8fbd5`
+- **Fecha:** 2026-12-03 21:46 (UTC)
+- **Código:** rama `feature/private-activity-photos-impl`, commit `69a8e27`
 - **Entorno:** Node v22.23.1, win32; API http://localhost:3002/api; Postgres local (Docker, puerto 5433)
 - **Comando:** `node scripts/validate-test-cases.mjs`
 
 ## Resultado
 
-**173 de 173 casos aprobados**; 0 fallidos, 0 con enlace roto, 0 sin ejecutar y 0 con limitación conocida.
+**186 de 186 casos aprobados**; 0 fallidos, 0 con enlace roto, 0 sin ejecutar y 0 con limitación conocida.
 
-Se ejecutaron **971 pruebas** automatizadas: 971 pasaron y 0 fallaron.
+Se ejecutaron **1067 pruebas** automatizadas: 1067 pasaron y 0 fallaron.
 
 ## Suites ejecutadas
 
 | Suite | Ubicación | Pruebas | Pasan | Fallan | Duración | Ejecutada (UTC) |
 |---|---|---:|---:|---:|---:|---|
-| Unitarias (Jest) | `backend/src/**/*.spec.ts` | 442 | 442 | 0 | 44.6 s | 2026-12-03 00:07 |
-| Unitarias de la web (node:test) | `frontend/lib/*.test.ts` | 92 | 92 | 0 | 11.3 s | 2026-12-03 00:07 |
-| API e2e (Jest + supertest) | `backend/test/*.e2e-spec.ts` | 221 | 221 | 0 | 63.6 s | 2026-12-03 00:08 |
-| Recorridos de UI (Playwright) | `e2e/tests/*.spec.ts` | 86 | 86 | 0 | 115.2 s | 2026-12-03 00:10 |
-| Capturas de la guía (Playwright) | `e2e/guide/capture.spec.ts` | 27 | 27 | 0 | 44.2 s | 2026-12-03 00:11 |
-| Sesiones paralelas (script) | `scripts/parallel-session-test.mjs` | 70 | 70 | 0 | 2.0 s | 2026-12-03 00:11 |
-| Scripts de la raíz (node:test) | `scripts/lib/*.test.mjs` | 33 | 33 | 0 | 10.8 s | 2026-12-03 00:12 |
+| Unitarias (Jest) | `backend/src/**/*.spec.ts` | 501 | 501 | 0 | 9.5 s | 2026-12-03 21:43 |
+| Unitarias de la web (node:test) | `frontend/lib/*.test.ts` | 102 | 102 | 0 | 3.9 s | 2026-12-03 21:43 |
+| API e2e (Jest + supertest) | `backend/test/*.e2e-spec.ts` | 238 | 238 | 0 | 35.0 s | 2026-12-03 21:44 |
+| Recorridos de UI (Playwright) | `e2e/tests/*.spec.ts` | 93 | 93 | 0 | 80.8 s | 2026-12-03 21:45 |
+| Capturas de la guía (Playwright) | `e2e/guide/capture.spec.ts` | 27 | 27 | 0 | 28.8 s | 2026-12-03 21:46 |
+| Sesiones paralelas (script) | `scripts/parallel-session-test.mjs` | 70 | 70 | 0 | 1.1 s | 2026-12-03 21:46 |
+| Scripts de la raíz (node:test) | `scripts/lib/*.test.mjs` | 36 | 36 | 0 | 4.0 s | 2026-12-03 21:46 |
 
 ## Casos por prioridad
 
 | Prioridad | Casos | Aprobados | Fallidos |
 |---|---:|---:|---:|
-| Alta | 126 | 126 | 0 |
-| Media | 46 | 46 | 0 |
+| Alta | 136 | 136 | 0 |
+| Media | 49 | 49 | 0 |
 | Baja | 1 | 1 | 0 |
 
 ## Casos por tipo
 
 | Tipo | Casos |
 |---|---:|
-| Funcional | 72 |
-| Seguridad | 47 |
+| Funcional | 75 |
+| Seguridad | 55 |
 | Negativo | 16 |
 | Regresión | 8 |
-| UI | 25 |
+| UI | 27 |
 | Integración | 5 |
 
 ## Casos que requieren atención

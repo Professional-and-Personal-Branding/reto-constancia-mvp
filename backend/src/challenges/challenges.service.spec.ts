@@ -3,6 +3,7 @@ import { ChallengeStatus, Prisma } from '@prisma/client';
 
 import { ChallengesService } from './challenges.service';
 import { ResultsService } from './results.service';
+import { UploadService } from '../upload/upload.service';
 
 /** Servicio con sus dependencias reales sobre el mismo mock de Prisma. */
 function challengesService(prisma: PrismaService): ChallengesService {
@@ -725,6 +726,96 @@ describe('ChallengesService.uploadPaymentProof: comprobante reemplazado (upload-
     const same = build(true, old);
     await same.svc.uploadPaymentProof('c', 'u', proof('viejo'));
     expect(same.later).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChallengesService: comprobante privado (private-payment-proofs)', () => {
+  const ID = 'reto-constancia/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/payment-proof/p';
+  const CANONICAL = `https://res.cloudinary.com/demo/image/authenticated/v1/${ID}.pdf`;
+  const cloudUploads = () => {
+    const env: Record<string, string> = {
+      CLOUDINARY_CLOUD_NAME: 'demo',
+      CLOUDINARY_API_KEY: 'key',
+      CLOUDINARY_API_SECRET: 'secret',
+    };
+    const svc = new UploadService({ get: (k: string, d?: unknown) => env[k] ?? d } as never);
+    svc.onModuleInit();
+    return svc;
+  };
+  const stored = { id: 'p', userId: 'u', paymentProofUrl: CANONICAL, paymentProofCloudinaryId: ID };
+
+  function build(row: unknown, challenge: unknown = { id: 'c', status: ChallengeStatus.ACTIVE, feePerParticipant: '100' }) {
+    const update = jest.fn().mockResolvedValue(stored);
+    const prisma = withLocks({
+      challenge: { findUnique: jest.fn().mockResolvedValue(challenge) },
+      challengeParticipant: {
+        findUnique: jest.fn().mockResolvedValue(row),
+        findMany: jest.fn().mockResolvedValue([stored, { id: 'q', paymentProofUrl: null, paymentProofCloudinaryId: null }]),
+        update,
+      },
+    } as unknown as PrismaService);
+    const uploads = cloudUploads();
+    return { svc: new ChallengesService(prisma, uploads, new ResultsService(prisma)), update, uploads };
+  }
+  afterEach(() => jest.restoreAllMocks());
+
+  it('guarda la URL sin la firma de entrega y responde sin URL ni id del comprobante', async () => {
+    // challengeId y userId del folder: el reto y el usuario de la petición
+    const [, challengeId, userId] = ID.split('/');
+    const { svc, update } = build({ id: 'p' });
+    const res = await svc.uploadPaymentProof(challengeId, userId, {
+      paymentProofUrl: CANONICAL.replace('/v1/', '/s--AbCd1234--/v1/'),
+      paymentProofCloudinaryId: ID,
+    });
+    expect(update.mock.calls[0][0].data.paymentProofUrl).toBe(CANONICAL);
+    expect(res).toMatchObject({ hasPaymentProof: true });
+    expect(res).not.toHaveProperty('paymentProofUrl');
+    expect(res).not.toHaveProperty('paymentProofCloudinaryId');
+  });
+
+  it('rechaza la URL pública de la propia carpeta y no guarda nada', async () => {
+    const [, challengeId, userId] = ID.split('/');
+    const { svc, update } = build({ id: 'p' });
+    await expect(
+      svc.uploadPaymentProof(challengeId, userId, {
+        paymentProofUrl: CANONICAL.replace('/authenticated/', '/upload/'),
+        paymentProofCloudinaryId: ID,
+      }),
+    ).rejects.toThrow('El comprobante debe subirse desde la plataforma');
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('marcar un pago y listar los inscritos responden con hasPaymentProof, sin URL ni id', async () => {
+    const { svc } = build({ id: 'p' });
+    const marked = await svc.markPayment('c', 'u', { paid: true });
+    const listed = await svc.listParticipants('c');
+    expect(listed.map((r) => r.hasPaymentProof)).toEqual([true, false]);
+    for (const r of [marked, ...listed]) {
+      expect(r).not.toHaveProperty('paymentProofUrl');
+      expect(r).not.toHaveProperty('paymentProofCloudinaryId');
+    }
+  });
+
+  it('el enlace se calcula desde la fila del inscrito, también con el reto cerrado', async () => {
+    const closed = { id: 'c', status: ChallengeStatus.COMPLETED };
+    const { svc, uploads } = build(stored, closed);
+    const access = jest.spyOn(uploads, 'proofAccess').mockReturnValue({ url: 'u', expiresAt: null });
+    await expect(svc.myPaymentProof('c', 'u')).resolves.toEqual({ url: 'u', expiresAt: null });
+    await expect(svc.participantPaymentProof('c', 'u')).resolves.toEqual({ url: 'u', expiresAt: null });
+    expect(access.mock.calls).toEqual([
+      [CANONICAL, ID],
+      [CANONICAL, ID],
+    ]);
+  });
+
+  it('sin reto 404, sin inscripción 403 propio y 404 al admin, sin comprobante 404', async () => {
+    await expect(build(stored, null).svc.myPaymentProof('c', 'u')).rejects.toThrow('Reto no encontrado');
+    await expect(build(stored, null).svc.participantPaymentProof('c', 'u')).rejects.toThrow('Reto no encontrado');
+    await expect(build(null).svc.myPaymentProof('c', 'u')).rejects.toThrow('No participas en este reto');
+    await expect(build(null).svc.participantPaymentProof('c', 'u')).rejects.toThrow('No hay comprobante cargado');
+    const empty = { paymentProofUrl: null, paymentProofCloudinaryId: null };
+    await expect(build(empty).svc.myPaymentProof('c', 'u')).rejects.toThrow('No hay comprobante cargado');
+    await expect(build(empty).svc.participantPaymentProof('c', 'u')).rejects.toThrow('No hay comprobante cargado');
   });
 });
 

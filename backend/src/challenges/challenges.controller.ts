@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -279,6 +280,28 @@ export class ChallengesController {
     @Body() dto: MarkPaymentDto,
   ) {
     return this.challenges.markPayment(id, userId, dto);
+  }
+
+  // `me` va antes que `:userId` para que no se tome como un id de usuario
+  @Get(':id/participants/me/payment-proof')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Enlace temporal (5 minutos) al comprobante propio' })
+  @ApiResponse({ status: 200, description: '{ url, expiresAt }; expiresAt null si ya era público' })
+  @ApiResponse({ status: 403, description: 'No participas en este reto' })
+  @ApiResponse({ status: 404, description: 'Reto no encontrado / No hay comprobante cargado' })
+  myPaymentProof(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.challenges.myPaymentProof(id, user.sub);
+  }
+
+  @Get(':id/participants/:userId/payment-proof')
+  @Roles(UserRole.ADMIN)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Enlace temporal (5 minutos) al comprobante de un participante (admin)' })
+  @ApiResponse({ status: 200, description: '{ url, expiresAt }; expiresAt null si ya era público' })
+  @ApiResponse({ status: 403, description: 'Solo administradores' })
+  @ApiResponse({ status: 404, description: 'Reto no encontrado / No hay comprobante cargado' })
+  participantPaymentProof(@Param('id') id: string, @Param('userId') userId: string) {
+    return this.challenges.participantPaymentProof(id, userId);
   }
 
   @Patch(':id/participants/me/payment-proof')

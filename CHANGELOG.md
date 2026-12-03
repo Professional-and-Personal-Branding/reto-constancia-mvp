@@ -5,11 +5,47 @@ Versionado [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
-## [1.16.0] — 2026-12-02
+## [1.16.0] — 2026-12-03
 
 **Esta versión no trae migraciones** (el esquema es el de la 1.15.0; no hay respaldo previo obligatorio más allá del habitual). Es la primera con servicio único (API y web en un contenedor). Para volver a la 1.15.0 se redespliega la 1.15.0 conservando el esquema (no hay nada que revertir). **Desde el servicio único, volver a la 1.15.0 o anterior exige crear el segundo servicio (la web) del Apéndice A de `docs/runbook-despliegue.md`**, porque esas versiones no tienen el supervisor (`npm run build` / `npm start`); la alternativa es corregir hacia adelante con un PR.
 
 **Pendiente fuera de esta release:** el cambio de OpenSpec `single-service-deploy` NO se archiva aquí; sus tareas 0.2 y 5.5 dependen de la fase 1 del trial de Seenode (a cargo del owner) y se archiva en la release siguiente.
+
+**Comprobantes y fotos privadas: cambia el contrato de la API**, así que API y web se despliegan juntas (con el servicio único es automático). Tampoco traen migraciones, dependencias ni variables nuevas. Para volver atrás se redespliega solo el código, sin restaurar nada: lo subido como privado con esta versión no se abre desde la web anterior (se recupera al volver a desplegarla). Antes del primer despliegue y de los primeros archivos reales: los dos conteos y las verificaciones V6 a V16 de `docs/runbook-despliegue.md`, pendientes en la cuenta real.
+
+### Seguridad
+
+- Fotos de actividad privadas. Al subir cada foto el participante elige si es privada; viene privada,
+  también las capturas de frecuencia cardíaca. Las privadas se suben a Cloudinary con entrega
+  `authenticated` y dos derivadas (miniatura y tamaño de vista), la base guarda la URL sin la firma de
+  entrega y solo se abren con enlaces de la API que vencen (10 minutos las miniaturas, 5 la vista). La
+  «No privada» conserva un enlace permanente, con advertencia al elegirla; dentro de la plataforma
+  cualquier foto la ven solo su dueño y los administradores. La privacidad no se cambia después: se
+  vuelve a subir la foto. Rutas nuevas: `GET /upload/photo` y
+  `GET /activities/:id/photos/:photoId/link`. La cola de validación muestra miniaturas, el botón
+  «Ver foto» y la insignia «No privada».
+- **Cambia el contrato de la API** (API y web se despliegan juntas): `POST /upload/sign` acepta
+  `visibility` (`private` por omisión; `public` solo para fotos) y devuelve `type` y `eager` para las
+  privadas; cada foto trae `isPrivate` y `thumbUrl`. Sin migraciones, sin dependencias nuevas y sin
+  variables nuevas. Las fotos subidas antes quedan como no privadas y las importadas no cambian.
+  Antes del primer despliegue y de la primera foto real: el conteo de fotos públicas y las
+  verificaciones V10 a V16 del runbook. Al volver atrás, las fotos privadas subidas con esta versión
+  no se ven en la web hasta desplegarla de nuevo.
+- Comprobantes de pago privados. Antes, quien obtenía el enlace de un comprobante podía abrirlo para
+  siempre y sin iniciar sesión. Ahora se suben a Cloudinary con entrega `authenticated`, la base guarda
+  la URL sin la firma de entrega y se abren solo con un enlace que vence a los 5 minutos, pedido por su
+  dueño o por un administrador (`GET /challenges/:id/participants/me/payment-proof` y
+  `.../participants/:userId/payment-proof`). En modo local `/uploads` deja de servir los comprobantes.
+  La web abre el enlace en una pestaña nueva sin `opener`. El borrado y el reporte de huérfanos
+  contemplan los dos tipos de entrega.
+- **Cambia el contrato de la API** (API y web se despliegan juntas): `me` y las filas de inscritos del
+  admin traen `hasPaymentProof` en lugar de `paymentProofUrl` (y ya no `paymentProofCloudinaryId`),
+  también en las respuestas al subir un comprobante, marcar un pago o inscribir a alguien, y un cambio
+  de reto sin efecto ya no devuelve los inscritos. Un comprobante nuevo con URL pública se rechaza.
+- Sin migraciones, sin dependencias nuevas y sin variables nuevas. Las fotos de actividad no cambian.
+  Antes del primer despliegue y del primer comprobante real: el conteo de comprobantes públicos y las
+  verificaciones V6 a V9 del runbook. Al volver atrás, los comprobantes subidos con esta versión no se
+  abren desde la web hasta desplegarla de nuevo.
 
 ### Agregado
 

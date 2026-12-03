@@ -19,6 +19,17 @@ const photo = (id: string, type: 'ACTIVITY' | 'HEART_RATE' | 'METRICS') => ({
   url: `https://x.test/${id}.png`,
   cloudinaryId: `reto/${id}`,
   type,
+  isPrivate: true,
+  thumbUrl: `https://x.test/${id}-mini.jpg`,
+});
+
+test('reenvío: la privacidad y la miniatura se muestran pero no viajan en el cuerpo', () => {
+  const slots = slotsFromPhotos([photo('a', 'ACTIVITY'), photo('h', 'HEART_RATE'), photo('b', 'ACTIVITY')]);
+  assert.equal(slots.activity?.isPrivate, true);
+  assert.equal(slots.others[0].thumbUrl, 'https://x.test/b-mini.jpg');
+  for (const sent of buildResubmissionPhotos(slots, {})) {
+    assert.deepEqual(Object.keys(sent).sort(), ['cloudinaryId', 'type', 'url']);
+  }
 });
 
 test('reenvío: la primera ACTIVITY y la primera HEART_RATE llenan los espacios', () => {

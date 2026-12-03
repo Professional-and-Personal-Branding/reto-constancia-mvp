@@ -93,6 +93,22 @@ export class ActivitiesService {
     return assessHeartRate(rule, activity);
   }
 
+  /**
+   * Agrega a cada foto `isPrivate` y `thumbUrl` (spec activity-photo-access). Toda respuesta con
+   * fotos pasa por aquí, a través de `withCompliance`.
+   */
+  private withPhotoLinks<T extends object>(activity: T): T {
+    const { photos } = activity as { photos?: unknown };
+    if (!Array.isArray(photos)) return activity;
+    return {
+      ...activity,
+      photos: (photos as { url: string; cloudinaryId: string }[]).map((p) => ({
+        ...p,
+        ...this.uploads.photoLinks(p),
+      })),
+    };
+  }
+
   /** Agrega `heartRateCompliant` (derivado, no almacenado) a una actividad. */
   private withCompliance<T extends HeartRateInput & { challenge?: HeartRateRule | null }>(
     activity: T,
@@ -100,7 +116,7 @@ export class ActivitiesService {
   ): T & { heartRateCompliant: boolean } {
     const effective = rule ?? activity.challenge ?? null;
     return {
-      ...activity,
+      ...this.withPhotoLinks(activity),
       heartRateCompliant: effective
         ? assessHeartRate(effective, activity).compliant
         : true,
@@ -164,7 +180,8 @@ export class ActivitiesService {
             notes: dto.notes,
             photos: {
               create: dto.photos.map((p) => ({
-                url: p.url,
+                // Una foto privada se guarda sin su firma de entrega
+                url: this.uploads.canonicalUrl(p.url),
                 cloudinaryId: p.cloudinaryId,
                 type: p.type,
               })),
@@ -269,6 +286,18 @@ export class ActivitiesService {
       throw new ForbiddenException('No puedes ver esta actividad');
     }
     return activity;
+  }
+
+  /**
+   * Enlace para ver una foto en tamaño de vista (spec activity-photo-access): la misma regla de
+   * acceso que el detalle, en cualquier estado del reto.
+   */
+  async photoLink(id: string, photoId: string, userId: string, role: UserRole) {
+    const activity = await this.findOneForViewer(id, userId, role);
+    const photo = (activity as { photos?: { id: string; url: string; cloudinaryId: string }[] })
+      .photos?.find((p) => p.id === photoId);
+    if (!photo) throw new NotFoundException('Foto no encontrada');
+    return this.uploads.photoAccess(photo);
   }
 
   /**
@@ -393,7 +422,11 @@ export class ActivitiesService {
       const added: { url: string; cloudinaryId: string; type: PhotoType }[] = [];
       for (const photo of dto.photos) {
         const type = photo.type ?? PhotoType.ACTIVITY;
-        const same = stored.find((s) => s.cloudinaryId === photo.cloudinaryId && s.url === photo.url);
+        // Una foto conservada no cambia de URL: se compara su forma guardada
+        const url = this.uploads.canonicalUrl(photo.url);
+        const same = stored.find(
+          (s) => s.cloudinaryId === photo.cloudinaryId && this.uploads.canonicalUrl(s.url) === url,
+        );
         if (same) {
           keptIds.add(same.id);
           if (same.type !== type) retag.push({ id: same.id, type });
@@ -402,7 +435,7 @@ export class ActivitiesService {
             { url: photo.url, publicId: photo.cloudinaryId },
             { challengeId, userId, purpose: 'activity' },
           );
-          added.push({ url: photo.url, cloudinaryId: photo.cloudinaryId, type });
+          added.push({ url, cloudinaryId: photo.cloudinaryId, type });
         }
       }
       const removed = stored.filter((s) => !keptIds.has(s.id));

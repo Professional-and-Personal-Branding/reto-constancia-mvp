@@ -273,11 +273,15 @@ temporal configurables. Detalle en `docs/import-template.md`.
 flowchart TB
   subgraph dev["Dev (sin credenciales)"]
     s1["/upload/sign → uploadUrl local"] --> l1["/api/upload/local (multipart)"]
-    l1 --> disk["backend/uploads/*"] --> serve["GET /uploads/* (estático)"]
+    l1 --> disk["backend/uploads/*"] --> serve["GET /uploads/* (estático: solo fotos no privadas)"]
+    disk --> proof["comprobantes: GET /api/upload/local/file (enlace firmado)"]
+    l1 --> hidden["backend/uploads/_private/*"] --> photo["GET /api/upload/photo (enlace firmado)"]
   end
   subgraph prod["Prod (Cloudinary)"]
     s2["/upload/sign → firma real"] --> c2["api.cloudinary.com/.../upload"]
-    c2 --> cdn["secure_url CDN"]
+    c2 --> cdn["fotos no privadas: secure_url CDN"]
+    c2 --> priv["fotos privadas: authenticated + eager,<br/>GET /api/upload/photo (la API hace de intermediaria)"]
+    c2 --> auth["comprobantes: authenticated,<br/>private_download_url (5 min)"]
   end
 ```
 
@@ -307,8 +311,12 @@ Comandos, variables y pasos: `docs/deploy-seenode.md`. Migraciones con
 | Retos | `GET /challenges` · `GET /challenges/active` · `GET /challenges/active/list` · `GET /challenges/:id` · `:id/results` · `:id/participants` | autenticado |
 | Participantes | `POST/DELETE /challenges/:id/participants...` · `POST .../participants/bulk` (hasta 200 ids, resultado por usuario) · `PATCH .../payment` | ADMIN |
 | Pagos | `PATCH /challenges/:id/participants/me/payment-proof` | participante |
+| Comprobantes | `GET /challenges/:id/participants/me/payment-proof` → `{ url, expiresAt }` (enlace de 5 minutos, `no-store`) | inscrito |
+| Comprobantes | `GET /challenges/:id/participants/:userId/payment-proof` → `{ url, expiresAt }` | ADMIN |
 | Actividades | `POST /activities` · `GET /activities/me` · `GET /activities/me/calendar?challengeId=` · `PUT /activities/:id/resubmission` (su dueño, solo rechazadas de un reto activo) · `DELETE /activities/:id` | autenticado |
 | Actividades | `GET /activities` · `GET /activities/pending` (`challengeId`, `order`) · `GET /activities/pending/count` (pendientes de retos activos) · `:id/validate` · `:id/reject` | ADMIN |
-| Upload | `POST /upload/sign` · `POST /upload/local` (dev) | autenticado / público(dev) |
+| Fotos | `GET /activities/:id/photos/:photoId/link` → `{ url, expiresAt }` (vista; 5 minutos si es privada, `no-store`) | dueño o ADMIN |
+| Fotos | `GET /upload/photo?id&variant&exp&sig` (foto privada con enlace firmado que vence; sin sesión; límite propio de 600/min) | enlace firmado |
+| Upload | `POST /upload/sign` (`challengeId`, `purpose`, `visibility?`) · `POST /upload/local` (dev) · `GET /upload/local/file` (dev, enlace firmado que vence) | autenticado / público(dev) |
 | Import | `GET /import/template` · `POST /import/activities/preview` · `/commit` · `GET /import/sheet/status` · `POST /import/sheet/preview` · `/commit` | ADMIN |
 | Health | `GET /health` · `GET /health/db` | público |

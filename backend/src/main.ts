@@ -4,11 +4,11 @@ import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
-import { join } from 'path';
 import { AppModule } from './app.module';
 import { corsWarning, resolveCorsOrigin } from './common/cors';
 import { resolveListenHost, resolveSwaggerEnabled, resolveTrustProxy } from './common/http';
 import { applyRequestContext } from './common/request-context';
+import { applyLocalUploads } from './upload/local-static';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -35,8 +35,8 @@ async function bootstrap() {
     }),
   );
 
-  // Archivos subidos en modo local (simulador de Cloudinary). En producción se usa Cloudinary.
-  app.useStaticAssets(join(process.cwd(), 'uploads'), { prefix: '/uploads' });
+  // Archivos del modo local de subidas; los comprobantes no se sirven de forma estática
+  applyLocalUploads(app);
   const corsEnv = {
     CORS_ORIGIN: config.get<string>('CORS_ORIGIN'),
     NODE_ENV: config.get<string>('NODE_ENV'),
