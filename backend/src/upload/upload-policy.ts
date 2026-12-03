@@ -78,9 +78,86 @@ export interface OwnershipContext {
   publicBaseUrl: string;
 }
 
+const CLOUDINARY_HOST = 'res.cloudinary.com';
+/** Segmento de la firma de entrega (`s--…--/`) de un archivo `authenticated`. */
+const DELIVERY_SIGNATURE = 's--[A-Za-z0-9_-]+--';
+
+/** Vida de un enlace para abrir un comprobante (spec challenge-finance). */
+export const PROOF_LINK_TTL_SECONDS = 300;
+
+/**
+ * URL que se guarda de un comprobante: sin su firma de entrega, así ningún valor guardado abre
+ * el archivo por sí solo. Cualquier otra URL se devuelve tal cual.
+ */
+export function canonicalProofUrl(url: string): string {
+  const signed = new RegExp(`^(/[^/]+/image/authenticated/)${DELIVERY_SIGNATURE}/`);
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  if (parsed.hostname !== CLOUDINARY_HOST || !signed.test(parsed.pathname)) return url;
+  return `https://${CLOUDINARY_HOST}${parsed.pathname.replace(signed, '$1')}`;
+}
+
+export type ProofKind = 'authenticated' | 'public-legacy' | 'local' | 'external';
+
+export interface ProofStorage {
+  /** Modo Cloudinary: nombre de la cuenta. */
+  cloudName?: string;
+  /** true cuando el simulador local guarda los archivos. */
+  local: boolean;
+  publicBaseUrl: string;
+}
+
+/** Cómo está guardado un comprobante, según su URL, y la extensión del archivo. */
+export function classifyProofUrl(
+  url: string,
+  storage: ProofStorage,
+): { kind: ProofKind; format: string } {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { kind: 'external', format: '' };
+  }
+  const format = /\.([A-Za-z0-9]+)$/.exec(parsed.pathname)?.[1].toLowerCase() ?? '';
+  if (storage.cloudName && parsed.hostname === CLOUDINARY_HOST) {
+    const own = `/${storage.cloudName}/image/`;
+    if (parsed.pathname.startsWith(`${own}authenticated/`)) {
+      return { kind: 'authenticated', format };
+    }
+    if (parsed.pathname.startsWith(`${own}upload/`)) return { kind: 'public-legacy', format };
+  }
+  if (storage.local) {
+    const base = new URL(storage.publicBaseUrl);
+    const uploads = `${base.pathname.replace(/\/+$/, '')}/uploads/`;
+    if (parsed.origin === base.origin && parsed.pathname.startsWith(uploads)) {
+      return { kind: 'local', format };
+    }
+  }
+  return { kind: 'external', format };
+}
+
+/**
+ * Rutas de `/uploads` que no se sirven de forma estática (los comprobantes). Se mira la ruta
+ * decodificada y sin distinguir mayúsculas, porque el disco puede no distinguirlas.
+ */
+export function isPrivateUploadPath(path: string): boolean {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return true;
+  }
+  return decoded.toLowerCase().includes('payment-proof');
+}
+
 /**
  * Una evidencia es propia si su id está dentro de la carpeta derivada para el usuario, el reto y
- * el propósito, y su URL es exactamente la del archivo con una extensión permitida.
+ * el propósito, y su URL es exactamente la del archivo con una extensión permitida. Con
+ * Cloudinary, un comprobante además exige la entrega `authenticated`.
  */
 export function isOwnedAsset(asset: { url: string; publicId: string }, ctx: OwnershipContext): boolean {
   const { url, publicId } = asset;
@@ -108,10 +185,14 @@ export function isOwnedAsset(asset: { url: string; publicId: string }, ctx: Owne
   const id = escapeRegExp(publicId);
 
   if (ctx.cloudName) {
-    if (parsed.protocol !== 'https:' || parsed.hostname !== 'res.cloudinary.com' || parsed.port) {
+    if (parsed.protocol !== 'https:' || parsed.hostname !== CLOUDINARY_HOST || parsed.port) {
       return false;
     }
-    const path = new RegExp(`^/${escapeRegExp(ctx.cloudName)}/image/upload/(v\\d+/)?${id}\\.(${exts})$`);
+    const delivery =
+      ctx.purpose === 'payment-proof' ? `authenticated/${DELIVERY_SIGNATURE}` : 'upload';
+    const path = new RegExp(
+      `^/${escapeRegExp(ctx.cloudName)}/image/${delivery}/(v\\d+/)?${id}\\.(${exts})$`,
+    );
     return path.test(parsed.pathname);
   }
 

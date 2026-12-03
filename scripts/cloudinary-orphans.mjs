@@ -1,7 +1,8 @@
 /**
  * Reporte de archivos huérfanos (cambio upload-asset-cleanup): archivos guardados que ninguna
- * foto de actividad ni comprobante de pago referencia. Solo lee: no tiene opción de borrado;
- * qué hacer con cada archivo lo decide una persona (runbook, mantenimiento mensual).
+ * foto de actividad ni comprobante de pago referencia, con entrega pública o autenticada.
+ * Solo lee: no tiene opción de borrado; qué hacer con cada archivo lo decide una persona
+ * (runbook, mantenimiento mensual).
  *
  * Uso:
  *   node scripts/cloudinary-orphans.mjs           # Cloudinary (necesita CLOUDINARY_*)
@@ -17,6 +18,8 @@ import { readdir, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { listCloudinaryAssets } from './lib/cloudinary-assets.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BACKEND = join(ROOT, 'backend');
@@ -88,19 +91,6 @@ async function localAssets(base) {
   return out;
 }
 
-async function cloudinaryAssets(cloudinary, base) {
-  const out = [];
-  let next_cursor;
-  do {
-    const page = await cloudinary.api.resources({
-      type: 'upload', resource_type: 'image', prefix: `${base}/`, max_results: 500, next_cursor,
-    });
-    for (const r of page.resources) out.push({ id: r.public_id, bytes: r.bytes, createdAt: r.created_at });
-    next_cursor = page.next_cursor;
-  } while (next_cursor);
-  return out;
-}
-
 const mb = (bytes) => (bytes / 1024 / 1024).toFixed(2);
 
 async function main() {
@@ -128,7 +118,7 @@ async function main() {
 
   const [referenced, assets] = await Promise.all([
     referencedIds(env, requireBackend),
-    LOCAL ? localAssets(base) : cloudinaryAssets(cloudinary, base),
+    LOCAL ? localAssets(base) : listCloudinaryAssets(cloudinary, base),
   ]);
   const orphans = assets
     .filter((a) => !referenced.has(a.id))
@@ -144,7 +134,8 @@ async function main() {
   console.log(`Origen: ${LOCAL ? 'carpeta local backend/uploads' : 'Cloudinary'} · carpeta ${base}/`);
   console.log(`Archivos revisados: ${assets.length} · huérfanos: ${orphans.length} · ${mb(totalBytes)} MB`);
   if (orphans.length) {
-    console.table(orphans.map((a) => ({ id: a.id, MB: mb(a.bytes), fecha: a.createdAt.slice(0, 10), categoria: a.category })));
+    // `entrega` solo existe en Cloudinary (upload o authenticated)
+    console.table(orphans.map((a) => ({ id: a.id, ...(a.type && { entrega: a.type }), MB: mb(a.bytes), fecha: a.createdAt.slice(0, 10), categoria: a.category })));
   }
   if (usage) {
     const pct = usage.credits?.used_percent ?? usage.storage?.used_percent;

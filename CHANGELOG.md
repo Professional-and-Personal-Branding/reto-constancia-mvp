@@ -5,6 +5,24 @@ Versionado [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Seguridad
+
+- Comprobantes de pago privados. Antes, quien obtenía el enlace de un comprobante podía abrirlo para
+  siempre y sin iniciar sesión. Ahora se suben a Cloudinary con entrega `authenticated`, la base guarda
+  la URL sin la firma de entrega y se abren solo con un enlace que vence a los 5 minutos, pedido por su
+  dueño o por un administrador (`GET /challenges/:id/participants/me/payment-proof` y
+  `.../participants/:userId/payment-proof`). En modo local `/uploads` deja de servir los comprobantes.
+  La web abre el enlace en una pestaña nueva sin `opener`. El borrado y el reporte de huérfanos
+  contemplan los dos tipos de entrega.
+- **Cambia el contrato de la API** (API y web se despliegan juntas): `me` y las filas de inscritos del
+  admin traen `hasPaymentProof` en lugar de `paymentProofUrl` (y ya no `paymentProofCloudinaryId`),
+  también en las respuestas al subir un comprobante, marcar un pago o inscribir a alguien, y un cambio
+  de reto sin efecto ya no devuelve los inscritos. Un comprobante nuevo con URL pública se rechaza.
+- Sin migraciones, sin dependencias nuevas y sin variables nuevas. Las fotos de actividad no cambian.
+  Antes del primer despliegue y del primer comprobante real: el conteo de comprobantes públicos y las
+  verificaciones V6 a V9 del runbook. Al volver atrás, los comprobantes subidos con esta versión no se
+  abren desde la web hasta desplegarla de nuevo.
+
 ### Agregado
 
 - Publicación de la imagen de release en GHCR (workflow `publish-image.yml`, separado de la CI): al

@@ -2,11 +2,15 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Get,
   Post,
+  Query,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
@@ -56,6 +60,31 @@ export class UploadController {
   async sign(@Body() dto: SignUploadDto, @CurrentUser() user: JwtPayload) {
     await this.assertCanUpload(dto.challengeId, user.sub, dto.purpose);
     return this.upload.signUpload(dto.challengeId, user.sub, dto.purpose);
+  }
+
+  /** Sin sesión a propósito: el enlace firmado se abre en una pestaña nueva. */
+  @Get('local/file')
+  @ApiOperation({
+    summary:
+      'Abre un comprobante del simulador local con un enlace firmado que vence (solo dev; lo entregan las rutas de comprobante)',
+  })
+  @ApiResponse({ status: 403, description: 'Enlace vencido o no válido' })
+  @ApiResponse({ status: 404, description: 'Solo en modo local' })
+  async localFile(
+    @Query('id') id: unknown,
+    @Query('exp') exp: unknown,
+    @Query('sig') sig: unknown,
+    @Res() res: Response,
+  ) {
+    const file = await this.upload.readLocalProof(id, exp, sig);
+    res.set({
+      'Content-Type': file.contentType,
+      'Content-Disposition': 'inline',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': 'sandbox',
+    });
+    res.send(file.content);
   }
 
   @Post('local')

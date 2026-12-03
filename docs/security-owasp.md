@@ -69,6 +69,15 @@ Resumen de los controles implementados, mapeados a principios de OWASP
   En producción se generan fuertes: `openssl rand -base64 64`.
 - Subidas de archivos a Cloudinary mediante firma temporal (el cliente no
   maneja el API secret): `backend/src/upload/`.
+- Comprobantes de pago privados (datos bancarios): se suben con entrega `authenticated` (la firma
+  cubre `type`), la base guarda la URL **sin** la firma de entrega y ninguna respuesta de la API lleva
+  la URL ni el id (solo `hasPaymentProof`). Se abren con
+  `GET /challenges/:id/participants/me/payment-proof` (el propio) o
+  `.../participants/:userId/payment-proof` (solo ADMIN), que emiten un enlace que vence a los 5 minutos
+  (`private_download_url`) y responden `Cache-Control: no-store`. En modo local `/uploads` no sirve los
+  comprobantes y el enlace va firmado con HMAC y una clave por arranque. Límites conocidos: quien copie
+  el enlace puede usarlo esos 5 minutos; las fotos de actividad (incluidas las capturas de frecuencia
+  cardíaca) siguen siendo públicas; no hay registro de quién abrió cada comprobante.
 
 ## Checklist de despliegue (revisar antes de producción)
 

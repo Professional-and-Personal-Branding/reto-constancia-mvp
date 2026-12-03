@@ -3,11 +3,12 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { v2 as cloudinary } from 'cloudinary';
-import { randomUUID } from 'crypto';
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import { promises as fs } from 'fs';
 import { basename, dirname, extname, join, resolve, sep } from 'path';
 
@@ -15,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   ALLOWED_FORMATS,
   allowedExtensions,
+  classifyProofUrl,
   DEFAULT_MAX_BYTES,
   folderFor,
   FORMAT_MESSAGE,
@@ -22,6 +24,7 @@ import {
   normalizeBase,
   parseFolder,
   ParsedFolder,
+  PROOF_LINK_TTL_SECONDS,
   UploadPurpose,
 } from './upload-policy';
 
@@ -38,7 +41,30 @@ export interface CloudinarySignature {
   maxBytes: number;
   /** true cuando el backend simula Cloudinary guardando en disco (modo local/dev). */
   local?: boolean;
+  /** Solo comprobantes: tipo de entrega firmado; el cliente lo reenvía tal cual en `type`. */
+  type?: 'authenticated';
 }
+
+/** Enlace para abrir un comprobante; `expiresAt` es null cuando el archivo ya era público. */
+export interface ProofAccess {
+  url: string;
+  expiresAt: string | null;
+}
+
+export interface LocalProofFile {
+  content: Buffer;
+  contentType: string;
+}
+
+const LOCAL_LINK_MESSAGE = 'Enlace vencido o no válido';
+
+const CONTENT_TYPES: Record<string, string> = {
+  '.heic': 'image/heic',
+  '.jpg': 'image/jpeg',
+  '.pdf': 'application/pdf',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
 
 export type DeleteOutcome = 'deleted' | 'not_found';
 
@@ -69,6 +95,8 @@ export class UploadService implements OnModuleInit {
   private maxBytes = DEFAULT_MAX_BYTES;
   /** Carpeta física donde se guardan los archivos en modo local. */
   private readonly uploadsDir = join(process.cwd(), 'uploads');
+  /** Firma los enlaces locales de comprobantes: nueva en cada arranque, sin configuración. */
+  private readonly localLinkKey = randomBytes(32);
 
   constructor(
     private readonly config: ConfigService,
@@ -136,6 +164,8 @@ export class UploadService implements OnModuleInit {
     const timestamp = Math.round(Date.now() / 1000);
     const folder = folderFor(this.baseFolder, challengeId, userId, purpose);
     const allowedFormats = ALLOWED_FORMATS[purpose];
+    // Los comprobantes se guardan con entrega autenticada (spec upload-guardrails)
+    const delivery = purpose === 'payment-proof' ? ({ type: 'authenticated' } as const) : {};
 
     if (this.localMode) {
       return {
@@ -148,6 +178,7 @@ export class UploadService implements OnModuleInit {
         allowedFormats,
         maxBytes: this.maxBytes,
         local: true,
+        ...delivery,
       };
     }
 
@@ -157,7 +188,7 @@ export class UploadService implements OnModuleInit {
 
     // Para firmar, los parámetros deben estar ordenados alfabéticamente.
     const signature = cloudinary.utils.api_sign_request(
-      { allowed_formats: allowedFormats, folder, timestamp },
+      { allowed_formats: allowedFormats, folder, timestamp, ...delivery },
       apiSecret,
     );
 
@@ -171,7 +202,88 @@ export class UploadService implements OnModuleInit {
       uploadUrl: `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
       allowedFormats,
       maxBytes: this.maxBytes,
+      ...delivery,
     };
+  }
+
+  /**
+   * Enlace para abrir un comprobante ya autorizado (spec challenge-finance). Un archivo
+   * autenticado recibe una URL firmada que vence; el simulador local, un enlace propio con la
+   * misma vida; un comprobante público anterior o una URL externa se devuelven tal cual.
+   */
+  proofAccess(storedUrl: string, publicId: string | null): ProofAccess {
+    const { kind, format } = classifyProofUrl(storedUrl, {
+      cloudName: this.localMode ? undefined : this.cloudName,
+      local: this.localMode,
+      publicBaseUrl: this.publicBaseUrl,
+    });
+    if (!publicId || (kind !== 'authenticated' && kind !== 'local')) {
+      return { url: storedUrl, expiresAt: null };
+    }
+
+    const exp = Math.floor(Date.now() / 1000) + PROOF_LINK_TTL_SECONDS;
+    const expiresAt = new Date(exp * 1000).toISOString();
+    if (kind === 'authenticated') {
+      // Se calcula aquí con el API secret: no cuesta ninguna llamada a Cloudinary
+      const url = cloudinary.utils.private_download_url(publicId, format, {
+        type: 'authenticated',
+        resource_type: 'image',
+        expires_at: exp,
+      });
+      return { url, expiresAt };
+    }
+    const query = new URLSearchParams({
+      id: publicId,
+      exp: String(exp),
+      sig: this.localSignature(publicId, String(exp)).toString('hex'),
+    });
+    const base = this.publicBaseUrl.replace(/\/+$/, '');
+    return { url: `${base}/${this.apiPrefix}/upload/local/file?${query}`, expiresAt };
+  }
+
+  private localSignature(publicId: string, exp: string): Buffer {
+    return createHmac('sha256', this.localLinkKey).update(`${publicId}\n${exp}`).digest();
+  }
+
+  /** Sirve un enlace local de comprobante: solo en modo local, firmado y sin vencer. */
+  async readLocalProof(id: unknown, exp: unknown, sig: unknown): Promise<LocalProofFile> {
+    if (!this.localMode) throw new NotFoundException();
+    if (
+      typeof id !== 'string' ||
+      typeof exp !== 'string' ||
+      typeof sig !== 'string' ||
+      !/^\d+$/.test(exp) ||
+      !/^[0-9a-f]{64}$/.test(sig) ||
+      !timingSafeEqual(Buffer.from(sig, 'hex'), this.localSignature(id, exp)) ||
+      Number(exp) < Math.floor(Date.now() / 1000)
+    ) {
+      throw new ForbiddenException(LOCAL_LINK_MESSAGE);
+    }
+    const path = await this.findLocalFile(id);
+    if (!path) throw new NotFoundException('Archivo no encontrado');
+    return {
+      content: await fs.readFile(path),
+      contentType: CONTENT_TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream',
+    };
+  }
+
+  /** Archivo local de un id (con cualquier extensión), sin salir nunca de la carpeta de subidas. */
+  private async findLocalFile(publicId: string): Promise<string | null> {
+    const root = resolve(this.uploadsDir);
+    const dir = resolve(root, dirname(publicId));
+    if (dir !== root && !dir.startsWith(root + sep)) {
+      throw new Error(`Ruta fuera de la carpeta de subidas: ${publicId}`);
+    }
+    let entries: string[];
+    try {
+      entries = await fs.readdir(dir);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw e;
+    }
+    const prefix = `${basename(publicId)}.`;
+    const file = entries.find((f) => f.startsWith(prefix));
+    return file ? join(dir, file) : null;
   }
 
   /** Lanza 400 si la evidencia no es un archivo propio del participante (spec upload-guardrails). */
@@ -253,32 +365,28 @@ export class UploadService implements OnModuleInit {
    */
   async deleteAsset(publicId: string): Promise<DeleteOutcome> {
     if (this.localMode) {
-      const root = resolve(this.uploadsDir);
-      const dir = resolve(root, dirname(publicId));
-      if (dir !== root && !dir.startsWith(root + sep)) {
-        throw new Error(`Ruta fuera de la carpeta de subidas: ${publicId}`);
-      }
-      let entries: string[];
-      try {
-        entries = await fs.readdir(dir);
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return 'not_found';
-        throw e;
-      }
-      const prefix = `${basename(publicId)}.`;
-      const file = entries.find((f) => f.startsWith(prefix));
-      if (!file) return 'not_found';
-      await fs.rm(join(dir, file));
+      const path = await this.findLocalFile(publicId);
+      if (!path) return 'not_found';
+      await fs.rm(path);
       return 'deleted';
     }
-    // Los PDF de comprobantes también se suben como image (spec upload-guardrails)
-    const res = (await cloudinary.uploader.destroy(publicId, {
-      resource_type: 'image',
-      invalidate: true,
-    })) as { result?: string };
-    if (res?.result === 'ok') return 'deleted';
-    if (res?.result === 'not found') return 'not_found';
-    throw new Error(`destroy respondió ${res?.result ?? 'sin resultado'}`);
+    // Un comprobante se borra como autenticado y, si no está, como público (anteriores)
+    const types = publicId.includes('/payment-proof/')
+      ? (['authenticated', 'upload'] as const)
+      : (['upload'] as const);
+    for (const type of types) {
+      // Los PDF de comprobantes también se suben como image (spec upload-guardrails)
+      const res = (await cloudinary.uploader.destroy(publicId, {
+        resource_type: 'image',
+        type,
+        invalidate: true,
+      })) as { result?: string };
+      if (res?.result === 'ok') return 'deleted';
+      if (res?.result !== 'not found') {
+        throw new Error(`destroy respondió ${res?.result ?? 'sin resultado'}`);
+      }
+    }
+    return 'not_found';
   }
 
   /** Solo archivos subidos por la plataforma: nunca las fotos importadas (import/...). */
