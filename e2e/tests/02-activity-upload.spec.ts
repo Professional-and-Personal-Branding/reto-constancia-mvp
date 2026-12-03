@@ -112,7 +112,7 @@ test('el comprobante de pago se puede subir en PDF desde el inicio', async ({ pa
 
   const proofSection = page.locator('section').filter({ hasText: 'Comprobante de pago' });
   await proofSection.locator('input[type="file"]').setInputFiles(pdfFile('comprobante.pdf'));
-  const link = proofSection.getByRole('link', { name: 'Ver comprobante cargado' });
-  await expect(link).toBeVisible();
-  await expect(link).toHaveAttribute('href', /\/payment-proof\/[0-9a-f-]+\.pdf$/);
+  await expect(proofSection.getByRole('button', { name: 'Ver comprobante cargado' })).toBeVisible();
+  // La API no entrega la ubicación del archivo: no hay enlace directo en la pantalla
+  await expect(proofSection.getByRole('link')).toHaveCount(0);
 });

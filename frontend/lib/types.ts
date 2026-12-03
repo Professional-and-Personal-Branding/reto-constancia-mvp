@@ -71,7 +71,8 @@ export interface MyParticipation {
   paid: boolean;
   paidAt: string | null;
   amountPaid: string | null;
-  paymentProofUrl: string | null;
+  /** Hay un comprobante guardado; su enlace se pide aparte y vence */
+  hasPaymentProof: boolean;
   paymentProofUploadedAt: string | null;
   joinedAt: string;
 }
@@ -83,8 +84,7 @@ export interface ChallengeParticipant {
   paid: boolean;
   paidAt: string | null;
   amountPaid: string | null;
-  paymentProofUrl: string | null;
-  paymentProofCloudinaryId: string | null;
+  hasPaymentProof: boolean;
   paymentProofUploadedAt: string | null;
   joinedAt: string;
   user: { id: string; name: string; email: string };
@@ -231,6 +231,8 @@ export interface CloudinarySignature {
   allowedFormats: string;
   maxBytes: number;
   local?: boolean;
+  /** Solo comprobantes: tipo de entrega firmado; se reenvía tal cual en `type` */
+  type?: 'authenticated';
 }
 
 export interface ImportPreviewRow {

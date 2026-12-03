@@ -186,6 +186,22 @@ Haz la prueba de humo de §3 completa y además:
         `reto-constancia/<reto>/<usuario>/activity/` (o `payment-proof/`). Si la cuenta usa
         *dynamic folders* y el prefijo no aparece, aplicar el fallback del diseño
         (`asset_folder` con `use_asset_folder_as_public_id_prefix`).
+- [ ] **Comprobantes privados en la cuenta real (V6 a V9), antes del primer comprobante real.** Los
+      detalles que la documentación de Cloudinary no fija se comprueban así:
+  - **V6:** un comprobante subido desde la web devuelve una `secure_url` con la forma
+        `https://res.cloudinary.com/<cloud>/image/authenticated/s--<firma>--/v<n>/<id>.<ext>`; la misma
+        ruta sin el segmento `s--…--` responde 401; quitar o cambiar `type` en la subida (DevTools)
+        responde "Invalid Signature".
+  - **V7:** "Ver comprobante cargado" y "Ver comprobante de pago" abren un PDF y un JPG **dentro de la
+        pestaña** (sin forzar la descarga) y el mismo enlace falla pasados 5 minutos. Probar con el
+        ajuste de la cuenta "PDF and ZIP delivery" tal como esté. Si cualquiera de las dos cosas falla,
+        aplicar el plan B del cambio `private-payment-proofs` (D5: la API entrega los bytes) antes de
+        aceptar comprobantes.
+  - **V8:** sobre un archivo de prueba, `destroy` con `type: 'authenticated'` responde `ok` para un
+        comprobante autenticado y `not found` sin `type`. Solo importa si algún día se activa
+        `UPLOAD_DELETE_REPLACED_PROOFS`.
+  - **V9:** `node scripts/cloudinary-orphans.mjs` (§5.3) lista un comprobante autenticado sin
+        referencia, con entrega `authenticated` y categoría `payment-proof`.
 - [ ] Dos usuarios desde redes distintas no comparten el límite de firmas: si uno llega al 429
       de `/api/upload/sign` y el otro también, revisar `TRUST_PROXY` (por omisión `1`, valor a confirmar
       en la fase 1).
@@ -216,6 +232,22 @@ refresh token: tras desplegarla, cada usuario vuelve a iniciar sesión una vez (
 renovación de sesión responde 401 y la web lo envía al login). API y web van juntas (con el servicio
 único es automático): la web espera que `PATCH /api/users/me/password` responda 200 con tokens.
 Avisa a los participantes. Si es el primer despliegue, sigue el paso 3 de §1.4.
+
+**Versión con comprobantes privados:** no trae migraciones, dependencias ni variables nuevas, pero
+cambia el contrato de la API (API y web van juntas; con el servicio único es automático). **Antes de
+desplegarla por primera vez**, cuenta los comprobantes públicos que ya existan en la base de
+producción (solo lee):
+
+```sql
+SELECT count(*) FROM "ChallengeParticipant" WHERE "paymentProofUrl" LIKE '%/image/upload/%';
+```
+
+**Se espera 0** (todavía no hay datos reales) y no se hace nada más. Si no es 0, a mano y uno por uno
+(no hay nada automatizado): en Cloudinary (Media Library o Admin API) `rename` del `public_id` al mismo
+nombre con `to_type: authenticated` e `invalidate: true`, y actualiza el `paymentProofUrl` de esa fila a
+`https://res.cloudinary.com/<cloud>/image/authenticated/v<n>/<id>.<ext>`, **sin** el segmento `s--…--`.
+El comprobante conserva su id y su fecha de subida, así que su estado de revisión no cambia. Después,
+antes del primer comprobante real, corre V6 a V9 (§1.6).
 
 **Migraciones:** se aplican solas en el arranque, antes de la API (el supervisor corre `prisma migrate deploy` y no arranca nada si falla). Son
 solo hacia adelante. Si la versión trae alguna, corre el respaldo verificado de §5.1 y despliega solo con `OK`, antes del paso 3. **La 1.15.0 trae una migración** (historial de rechazos, ver §4): sin respaldo verificado con `OK` no se despliega.
@@ -250,8 +282,9 @@ Con la sesión de un participante (privacidad, desde la 1.4.2):
 - [ ] El Ranking muestra nombres sin emails y la fila propia dice "(tú)".
 - [ ] "Mi reto" muestra el estado de pago propio en el comprobante.
 - [ ] Con su token, `GET $API/challenges/active/list` no trae la clave `participants` en
-      ningún reto y `me` solo tiene `paid, paidAt, amountPaid, paymentProofUrl,
-      paymentProofUploadedAt, joinedAt`; `GET $API/challenges/<id>/participants` responde 403.
+      ningún reto y `me` solo tiene `paid, paidAt, amountPaid, hasPaymentProof,
+      paymentProofUploadedAt, joinedAt, paymentStatus`; `GET $API/challenges/<id>/participants`
+      responde 403.
 
 Si algo falla: §4 (revertir) o §6 (diagnóstico).
 
@@ -317,6 +350,15 @@ La 1.13.0 (chequeo de sesión efectivo, «Mi avance», pagos en lote y reinicio 
 La 1.14.0 (revocación instantánea de access tokens, filtros de la cola de validación, respaldo verificado, modal de cierre y login sin filtración por latencia) tampoco trae migraciones ni variables: para volver a la 1.13.0 se despliegan API y web juntas. Los access tokens emitidos con la 1.14.0 llevan `pwv` y la 1.13.0 los ignora, así que las sesiones sobreviven a la reversión.
 
 **La 1.15.0 (reenviar una actividad rechazada) trae una migración** (`add_activity_rejection_history`: la tabla `ActivityRejection` y la columna `DailyActivity.resubmissionCount`, solo agrega y trae un relleno idempotente de los rechazos existentes). No se despliega sin un respaldo verificado de §5.1 con `OK`. Para volver a la 1.14.0 **no hace falta restaurar el respaldo**: se redespliega la 1.14.0 y el esquema se queda como está. Ojo: la 1.14.0 es anterior al supervisor, así que desde el servicio único eso exige crear el segundo servicio del Apéndice A y cambiar `CORS_ORIGIN` y la URL de la API (ver §4, paso 1), o arreglar hacia adelante; en el esquema de dos servicios se despliegan API y web juntas. El cliente de Prisma de la 1.14.0 selecciona columnas explícitas (ignora `resubmissionCount`), nunca lee la tabla nueva, y sus borrados de actividades se propagan por la llave foránea con `ON DELETE CASCADE`. Mientras corre la 1.14.0 los rechazos no se anotan en el historial (y la 1.14.0 aún puede rechazar de nuevo una actividad rechazada y sobrescribir su motivo); el contador de reenvíos no crece; nada se rompe. **Al volver a desplegar la 1.15.0** `migrate deploy` ve la migración ya aplicada y no la repite, así que los rechazos hechos durante la reversión no tienen entrada: en cuanto la API esté arriba, y después del respaldo de §5.1, corre desde `backend/` con la `DATABASE_URL` de producción el relleno de recuperación `npx prisma db execute --file prisma/sql/backfill-activity-rejections.sql` (solo agrega los pares `(actividad, motivo vigente)` que faltan; si no falta ninguno, no inserta nada, y puedes repetirlo). Los motivos que la 1.14.0 sobrescribió con un nuevo rechazo no se recuperan. Quitar el esquema por completo es opcional y solo después de volver al código anterior: `DROP TABLE "ActivityRejection"; ALTER TABLE "DailyActivity" DROP COLUMN "resubmissionCount";` y borrar la fila de la migración en `_prisma_migrations`; restaurar el respaldo no es parte de una reversión y perdería lo escrito desde entonces.
+
+**La versión con comprobantes privados** tampoco trae migraciones ni variables: para volver a la
+anterior se redespliega solo el código (API y web juntas) y no hay nada que restaurar. Mientras corre
+la anterior, las subidas vuelven a ser públicas y los comprobantes anteriores y externos se abren como
+antes, pero **los subidos con esta versión no se abren desde la web**: se guardaron sin la firma de
+entrega y el enlace responde 401. El administrador puede abrirlos desde la Media Library de Cloudinary;
+al volver a desplegar la versión se recupera el acceso y no se pierde nada. Con
+`UPLOAD_DELETE_REPLACED_PROOFS=true`, la anterior responde `not_found` para esos archivos y los
+conserva, y su reporte de huérfanos no los lista.
 
 ---
 
@@ -385,9 +427,13 @@ Una vez al mes:
    DATABASE_URL=... CLOUDINARY_CLOUD_NAME=... CLOUDINARY_API_KEY=... CLOUDINARY_API_SECRET=... node scripts/cloudinary-orphans.mjs
    ```
 
-   Lista los archivos que ninguna foto ni comprobante usa, con categoría (`activity`,
+   Lista los archivos que ninguna foto ni comprobante usa, de los dos tipos de entrega (`upload`,
+   público, y `authenticated`, comprobantes privados; columna `entrega`), con categoría (`activity`,
    `payment-proof` o `legacy`), fecha, tamaño total y el uso del plan. Sin credenciales sale con
    código 1.
+
+   Cada comprobante que se abre es una descarga autenticada: no pasa por la CDN y consume cerca del
+   doble de ancho de banda, así que cuenta dentro del uso del paso 1.
 3. Decidir a mano: borrar desde la Media Library de Cloudinary las fotos huérfanas (`activity`).
    Los `payment-proof` y `legacy` se revisan uno por uno antes de borrar; ante la duda, se
    conservan. El reporte no tiene opción de borrado.

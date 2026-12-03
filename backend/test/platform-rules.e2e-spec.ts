@@ -121,8 +121,8 @@ describe('Reglas de la plataforma (e2e)', () => {
 
   // ---------------- Privacidad (cambio participant-data-privacy) ----------------
 
-  const PAYMENT_KEYS = ['paid', 'paidAt', 'amountPaid', 'paymentProofUrl', 'paymentProofCloudinaryId', 'paymentProofUploadedAt', 'paymentStatus', 'proofToReview'];
-  const OWN_KEYS = ['amountPaid', 'joinedAt', 'paid', 'paidAt', 'paymentProofUploadedAt', 'paymentProofUrl', 'paymentStatus'];
+  const PAYMENT_KEYS = ['paid', 'paidAt', 'amountPaid', 'hasPaymentProof', 'paymentProofUrl', 'paymentProofCloudinaryId', 'paymentProofUploadedAt', 'paymentStatus', 'proofToReview'];
+  const OWN_KEYS = ['amountPaid', 'hasPaymentProof', 'joinedAt', 'paid', 'paidAt', 'paymentProofUploadedAt', 'paymentStatus'];
 
   it('SEC: un participante no recibe la lista de inscritos y su pago va en me', async () => {
     const list = await request(http).get('/api/challenges/active/list').set(auth(token.ana));
@@ -159,6 +159,9 @@ describe('Reglas de la plataforma (e2e)', () => {
     const ana = detail.body.participants.find((p: { userId: string }) => p.userId === id.ana);
     expect(ana.user.email).toBe(emails.ana);
     expect(ana).toHaveProperty('paid', false);
+    expect(ana).toHaveProperty('hasPaymentProof', false);
+    expect(ana).not.toHaveProperty('paymentProofUrl');
+    expect(ana).not.toHaveProperty('paymentProofCloudinaryId');
   });
 
   it('SEC: el ranking no expone email ni pago a un participante; el admin sí los ve', async () => {
@@ -422,7 +425,10 @@ describe('Reglas de la plataforma (e2e)', () => {
       .set(auth(token.ana))
       .send(proofFor('ana', 'comprobante'));
     expect(res.status).toBe(200);
-    expect(res.body.paymentProofUrl).toBe(proofFor('ana', 'comprobante').paymentProofUrl);
+    expect(res.body.hasPaymentProof).toBe(true);
+    expect(res.body).not.toHaveProperty('paymentProofUrl');
+    const stored = await prisma.challengeParticipant.findUnique({ where: { challengeId_userId: { challengeId, userId: id.ana } } });
+    expect(stored?.paymentProofUrl).toBe(proofFor('ana', 'comprobante').paymentProofUrl);
     expect(res.body.paymentProofUploadedAt).toBeTruthy();
     expect(res.body.paid).toBe(false); // el comprobante no marca el pago: lo confirma el admin
   });
