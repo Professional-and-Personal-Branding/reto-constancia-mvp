@@ -633,6 +633,26 @@ export const CASES = [
       W('11-privacy.spec.ts', 'el detalle del reto se proyecta por rol'),
     ],
   },
+  {
+    id: 'TC-SEC-18', title: 'Ninguna respuesta trae un enlace permanente a una foto privada', priority: 'Alta', type: 'Seguridad', guide: '6.1',
+    pre: ['Actividades con fotos privadas, no privadas e importadas.'],
+    data: 'GET /api/activities, /me, /pending y /:id',
+    steps: [
+      'Leer las actividades como dueño y como admin.',
+      'Leer como otro participante.',
+    ],
+    expected: [
+      'Cada foto trae isPrivate y thumbUrl; en las privadas el enlace vence y url no abre nada.',
+      'Ningún participante recibe fotos de otro.',
+    ],
+    auto: [
+      U('upload-policy.spec.ts', 'clasifica privado y público, en Cloudinary y en local, con su formato'),
+      U('upload.service.spec.ts', 'una pública en Cloudinary usa su derivada pública; en local y las importadas, la URL guardada'),
+      U('activities.service.spec.ts', 'cada foto sale con isPrivate y thumbUrl, y conserva sus campos'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: ninguna respuesta trae un enlace permanente a una privada ni fotos de otro'),
+      W('11-privacy.spec.ts', 'cada foto lleva isPrivate y thumbUrl y un participante solo recibe las suyas'),
+    ],
+  },
 
   // ───────────────────────────── CHAL ─────────────────────────────
   {
@@ -1880,6 +1900,99 @@ export const CASES = [
       A('platform-rules.e2e-spec.ts', 'RESUB: si la fila está retenida más de 5 s, validar responde 409 "La actividad se está modificando…" y no cambia nada'),
     ],
   },
+  {
+    id: 'TC-ACT-32', title: 'Miniaturas privadas con enlace temporal', priority: 'Alta', type: 'Seguridad', guide: '5.1',
+    pre: ['Actividad con una foto privada y otra no privada.'],
+    data: 'thumbUrl de cada foto; rutas /uploads',
+    steps: [
+      'Abrir la miniatura privada sin sesión.',
+      'Abrirla vencida o alterada.',
+      'Pedir las rutas estáticas de ambas fotos.',
+      'Cargar muchas miniaturas seguidas.',
+    ],
+    expected: [
+      'La miniatura privada sirve la imagen hasta vencer, con Cache-Control: private; vencida o alterada responde 403 "Enlace vencido o no válido".',
+      'La ruta estática de la privada responde 404 y la de la pública 200.',
+      'Una cola completa no recibe 429.',
+      'Con Cloudinary la API pide la derivada con una URL firmada que no sale del servidor.',
+    ],
+    auto: [
+      U('upload.service.spec.ts', 'una privada recibe una miniatura propia de 10 a 15 minutos, igual dentro del intervalo'),
+      U('upload.service.spec.ts', 'un enlace vencido, alterado, de otro arranque o con un id ajeno responde 403'),
+      U('upload.service.spec.ts', 'con Cloudinary pide la derivada con una URL firmada que no sale del servidor'),
+      U('upload.service.spec.ts', 'sin derivada responde 404 y cualquier otro fallo 502'),
+      U('upload.service.spec.ts', 'en local sirve solo el archivo privado, para las dos variantes, sin salir de la carpeta'),
+      U('upload-policy.spec.ts', 'nada privado se sirve de forma estática, ni escrito de otra forma'),
+      U('upload.controller.spec.ts', 'tiene límite propio de 600 por minuto, para no cortar una cola de validación completa'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: lo privado no se sirve de forma estática y lo no privado sí'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: la miniatura privada sirve el archivo sin sesión y con cabeceras privadas'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: un enlace vencido o alterado responde 403 Enlace vencido o no válido'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: muchas miniaturas seguidas no reciben 429'),
+    ],
+  },
+  {
+    id: 'TC-ACT-33', title: 'Abrir una foto en tamaño de vista', priority: 'Alta', type: 'Seguridad', guide: '5.1',
+    pre: ['Actividad con fotos; su dueño, un admin y otro participante.'],
+    data: 'GET /api/activities/:id/photos/:photoId/link',
+    steps: [
+      'Pedir el enlace como dueño y como admin.',
+      'Pedirlo como otro participante.',
+      'Pedir una foto que no es de la actividad.',
+    ],
+    expected: [
+      'Dueño y admin reciben { url, expiresAt } con Cache-Control: no-store; expiresAt es null en las no privadas.',
+      'Otro participante recibe 403 "No puedes ver esta actividad".',
+      'Una foto ajena a la actividad responde 404 "Foto no encontrada".',
+    ],
+    auto: [
+      U('upload.service.spec.ts', 'el enlace de vista vence a los 5 minutos si es privada y no vence si no lo es'),
+      U('activities.service.spec.ts', 'el enlace de vista lo reciben el dueño y el admin; la privada vence y las demás no'),
+      U('activities.service.spec.ts', 'el enlace de vista responde 403 a otro participante y 404 a una foto o actividad que no está'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: dueño y admin reciben el enlace de vista; la no privada, su URL sin vencimiento'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: otro participante recibe 403 y una foto o actividad que no está, 404'),
+    ],
+  },
+  {
+    id: 'TC-ACT-34', title: 'Selector de privacidad al subir', priority: 'Alta', type: 'UI', guide: '4.2',
+    pre: ['Participante inscrito en un reto activo y un administrador.'],
+    data: 'Foto del entrenamiento y captura de FC',
+    steps: [
+      'Elegir los archivos y marcar la captura como "No privada".',
+      'Registrar y abrir la cola de validación como admin.',
+      'Rechazar y abrir "Corregir y reenviar".',
+    ],
+    expected: [
+      'Cada foto viene "Privada (recomendado)"; con "No privada" aparece la advertencia, con la de datos de salud en la captura.',
+      'La cola muestra las dos miniaturas y la insignia "No privada"; "Ver foto" abre una pestaña sin opener.',
+      'Si falla aparece "No se pudo abrir la foto. Intenta de nuevo.".',
+      'El reenvío muestra la privacidad de las fotos guardadas sin permitir cambiarla.',
+    ],
+    auto: [
+      F('photo-privacy.test.ts', 'foto no privada: la captura de FC avisa primero de los datos de salud'),
+      F('photo-privacy.test.ts', 'foto guardada: la privacidad se muestra como Privada o No privada'),
+      F('private-link.test.ts', 'foto privada: abre la pestaña sin opener antes de pedir el enlace y avisa si falla'),
+      W('21-activity-photo-privacy.spec.ts', 'cada foto viene privada y la captura marcada No privada advierte de los datos de salud'),
+      W('21-activity-photo-privacy.spec.ts', 've las dos miniaturas y la insignia No privada, y abre cada foto sin opener'),
+      W('21-activity-photo-privacy.spec.ts', 'muestra la privacidad de cada foto guardada sin permitir cambiarla'),
+    ],
+  },
+  {
+    id: 'TC-ACT-35', title: 'La privacidad no cambia al reenviar', priority: 'Media', type: 'Funcional', guide: '4.4',
+    pre: ['Actividad rechazada con una foto privada.'],
+    data: 'PUT /api/activities/:id/resubmission',
+    steps: [
+      'Reenviar conservando la foto privada con otra etiqueta.',
+    ],
+    expected: [
+      'La foto sigue privada y conserva su URL.',
+      'Para cambiar la privacidad hay que quitarla y volver a subirla.',
+    ],
+    auto: [
+      U('activities.resubmission.spec.ts', 'una foto privada se conserva y reetiqueta sin cambiar su URL, llegue o no con firma de entrega'),
+      F('resubmission.test.ts', 'reenvío: la privacidad y la miniatura se muestran pero no viajan en el cuerpo'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: al reenviar, la privada conservada y reetiquetada sigue privada'),
+    ],
+  },
 
   // ───────────────────────────── RES ─────────────────────────────
   {
@@ -2224,7 +2337,7 @@ export const CASES = [
       'Con Cloudinary el enlace es una descarga firmada que vence a los 5 minutos; un comprobante público anterior o externo se devuelve tal cual.',
     ],
     auto: [
-      U('upload-policy.spec.ts', 'clasifica autenticado, público anterior, local y externo, con su formato'),
+      U('upload-policy.spec.ts', 'clasifica privado y público, en Cloudinary y en local, con su formato'),
       U('upload-policy.spec.ts', 'una URL del seed es externa, y sin Cloudinary nada se firma como autenticado'),
       U('upload-policy.spec.ts', 'las rutas de comprobantes no se sirven de forma estática, ni escritas de otra forma'),
       U('upload.service.spec.ts', 'un autenticado recibe una descarga firmada de 5 minutos, nunca la URL guardada'),
@@ -2274,7 +2387,7 @@ export const CASES = [
     steps: ['Firmar sin sesión.', 'Firmar como Ana para activity y payment-proof.', 'Enviar folder, resourceType, un propósito inválido o un id que no es UUID.', 'Firmar como no inscrito, como admin y para un reto inexistente.'],
     expected: ['Sin sesión: 401.', 'Ana recibe 201 con la carpeta <base>/<reto>/<Ana>/<propósito>, los formatos firmados y maxBytes; en desarrollo { local: true, uploadUrl: .../api/upload/local }.', 'Campos de más o valores inválidos: 400.', 'No inscrito y admin: 403 "No participas en este reto"; reto inexistente: 404.'],
     auto: [
-      U('upload.service.spec.ts', 'firma allowed_formats, folder y timestamp, y sube siempre como image'),
+      U('upload.service.spec.ts', 'una foto pública firma allowed_formats, folder y timestamp, y sube siempre como image'),
       U('upload.service.spec.ts', 'el comprobante acepta PDF y respeta UPLOAD_MAX_BYTES'),
       U('upload-policy.spec.ts', 'la carpeta incluye el reto, el usuario y el propósito'),
       U('upload-policy.spec.ts', 'normalizeBase quita barras y rechaza caracteres que romperían las carpetas'),
@@ -2436,15 +2549,15 @@ export const CASES = [
   {
     id: 'TC-UP-10', title: 'Comprobantes con entrega autenticada', priority: 'Alta', type: 'Seguridad', guide: '4.3',
     pre: ['Participante de un reto activo.'],
-    data: 'POST /api/upload/sign con payment-proof y activity; comprobante con URL /image/upload/ (Cloudinary)',
-    steps: ['Pedir ambas firmas.', 'Enviar un comprobante con una URL pública.', 'Enviar el comprobante autenticado y revisar la URL guardada.'],
+    data: 'POST /api/upload/sign con payment-proof; comprobante con URL /image/upload/ (Cloudinary)',
+    steps: ['Pedir la firma del comprobante.', 'Enviar un comprobante con una URL pública.', 'Enviar el comprobante autenticado y revisar la URL guardada.'],
     expected: [
-      'La firma del comprobante incluye type: authenticated y la web lo reenvía tal cual; la de actividad no lleva type.',
+      'La firma del comprobante incluye type: authenticated y la web lo reenvía tal cual, sin eager.',
       'La URL pública se rechaza con 400 "El comprobante debe subirse desde la plataforma".',
       'La URL guardada no tiene el segmento s--…--.',
     ],
     auto: [
-      U('upload.service.spec.ts', 'el comprobante firma también type=authenticated y lo devuelve; la actividad no lleva type'),
+      U('upload.service.spec.ts', 'el comprobante firma también type=authenticated y lo devuelve, sin eager'),
       U('upload-policy.spec.ts', 'un comprobante acepta PDF'),
       U('upload-policy.spec.ts', 'un comprobante rechaza la URL pública'),
       U('upload-policy.spec.ts', 'un comprobante rechaza la URL autenticada sin firma de entrega'),
@@ -2452,13 +2565,11 @@ export const CASES = [
       U('upload-policy.spec.ts', 'un comprobante rechaza otra cuenta'),
       U('upload-policy.spec.ts', 'un comprobante rechaza la URL de otro archivo'),
       U('upload-policy.spec.ts', 'un comprobante rechaza una query'),
-      U('upload-policy.spec.ts', 'una foto de actividad no cambia de regla: la URL autenticada no vale'),
       U('upload-policy.spec.ts', 'la URL guardada pierde la firma de entrega'),
       U('upload-policy.spec.ts', 'las demás URL se guardan tal cual'),
       U('challenges.service.spec.ts', 'guarda la URL sin la firma de entrega y responde sin URL ni id del comprobante'),
       U('challenges.service.spec.ts', 'rechaza la URL pública de la propia carpeta y no guarda nada'),
       F('signed-upload.test.ts', 'el comprobante reenvía type tal como llegó firmado'),
-      F('signed-upload.test.ts', 'una foto de actividad no lleva type'),
     ],
   },
   {
@@ -2476,6 +2587,78 @@ export const CASES = [
       U('upload.service.spec.ts', 'un comprobante que no está en ningún tipo no existía, y un error no se reintenta'),
       R('cloudinary-assets.test.mjs', 'el reporte lista los archivos públicos y autenticados, con su tipo de entrega'),
       A('asset-cleanup.e2e-spec.ts', 'CLEAN: en modo local lista el archivo huérfano y no el referenciado, sin borrar nada'),
+    ],
+  },
+  {
+    id: 'TC-UP-12', title: 'Firma según la privacidad elegida', priority: 'Alta', type: 'Seguridad', guide: '4.2',
+    pre: ['Participante inscrito en un reto activo.'],
+    data: 'POST /api/upload/sign con visibility ausente, private y public',
+    steps: [
+      'Pedir la firma activity sin visibility, con private y con public.',
+      'Pedir payment-proof con public.',
+      'Enviar a la web la firma y subir el archivo.',
+    ],
+    expected: [
+      'Sin valor y con private la firma incluye type: authenticated y eager; con public no incluye ninguno.',
+      'El comprobante público responde 400 "Los comprobantes siempre son privados"; otro valor responde 400.',
+      'La web reenvía type y eager tal como llegaron firmados.',
+    ],
+    auto: [
+      U('upload.service.spec.ts', 'una foto privada (por defecto) firma además eager y type=authenticated, y los devuelve'),
+      U('upload.service.spec.ts', 'una foto pública firma allowed_formats, folder y timestamp, y sube siempre como image'),
+      U('upload.service.spec.ts', 'un comprobante público responde 400'),
+      F('signed-upload.test.ts', 'una foto privada reenvía type y eager tal como llegaron firmados'),
+      F('signed-upload.test.ts', 'una foto no privada no lleva type ni eager'),
+      A('activity-photo-access.e2e-spec.ts', 'PHOTO: la firma sigue la privacidad elegida y un comprobante público responde 400'),
+    ],
+  },
+  {
+    id: 'TC-UP-13', title: 'Propiedad con las dos formas de entrega', priority: 'Alta', type: 'Seguridad', guide: '4.2',
+    pre: ['Participante con archivos en su carpeta de actividad.'],
+    data: 'URL pública y autenticada (Cloudinary); ruta pública y privada (local)',
+    steps: [
+      'Registrar con cada forma de URL de la carpeta propia.',
+      'Probar otra carpeta, otro tipo de entrega y una URL alterada.',
+    ],
+    expected: [
+      'Se aceptan la URL pública y la autenticada de la carpeta propia.',
+      'Lo demás responde 400 "La foto debe subirse desde la plataforma".',
+      'La URL privada se guarda sin el segmento s--…--.',
+    ],
+    auto: [
+      U('upload-policy.spec.ts', 'una foto de actividad admite la entrega pública y la autenticada de la carpeta propia'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza otro tipo de entrega'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza la autenticada sin firma de entrega'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza una firma de entrega en la ruta pública'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza una firma de entrega vacía'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza una transformación en la ruta'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza la autenticada de otra carpeta'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza la autenticada con otra cuenta'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza un PDF autenticado'),
+      U('upload-policy.spec.ts', 'una foto de actividad rechaza una query en la autenticada'),
+      U('upload-policy.spec.ts', 'acepta la ruta pública y la privada del simulador, y ninguna otra carpeta'),
+      U('upload-policy.spec.ts', 'una carpeta base que empiece por _private se rechaza'),
+      U('upload.service.spec.ts', 'type=authenticated guarda en _private y devuelve la ruta privada; sin él, la pública'),
+      U('activities.service.spec.ts', 'guarda una foto autenticada sin su firma de entrega'),
+    ],
+  },
+  {
+    id: 'TC-UP-14', title: 'Borrado y huérfanos de fotos privadas', priority: 'Media', type: 'Funcional', guide: '8.4',
+    pre: ['Fotos privadas y públicas guardadas.'],
+    data: 'deleteAsset; node scripts/cloudinary-orphans.mjs --local',
+    steps: [
+      'Borrar una foto privada, una pública y una inexistente.',
+      'Generar el reporte local con un huérfano privado.',
+    ],
+    expected: [
+      'deleteAsset prueba authenticated y después upload; en modo local busca primero en _private.',
+      'El reporte local lista los archivos privados con su tipo.',
+    ],
+    auto: [
+      U('upload.service.spec.ts', 'ok es borrado, not found es no existía, otro resultado lanza y los errores de red se propagan'),
+      U('upload.service.spec.ts', 'busca primero entre los privados y después entre los públicos'),
+      R('local-assets.test.mjs', 'huérfanos locales: lista los archivos públicos y los privados con el mismo id'),
+      R('local-assets.test.mjs', 'huérfanos locales: sin carpeta de subidas no hay nada que listar'),
     ],
   },
 

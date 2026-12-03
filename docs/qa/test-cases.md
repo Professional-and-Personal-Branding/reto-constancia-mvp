@@ -1,9 +1,9 @@
 # Catálogo de casos de prueba
 
 > Documento generado por `node scripts/validate-test-cases.mjs` a partir de [catalog.mjs](catalog.mjs). No lo edites a mano: cambia el catálogo y vuelve a validar.
-> Última validación: **2026-12-03** · rama `feature/private-payment-proofs` · commit `0a0780f`. Detalle en [validation-report.md](validation-report.md).
+> Última validación: **2026-12-03** · rama `feature/private-activity-photos-impl` · commit `69a8e27`. Detalle en [validation-report.md](validation-report.md).
 
-**178 casos** · 178 aprobados · 0 fallidos · 0 con limitación conocida · 175 automatizados.
+**186 casos** · 186 aprobados · 0 fallidos · 0 con limitación conocida · 183 automatizados.
 
 ## Cómo leer cada caso
 
@@ -18,14 +18,14 @@
 | Módulo | Casos | Aprobados | Otros |
 |---|---:|---:|---:|
 | [Autenticación y sesión](#auth) | 24 | 24 | 0 |
-| [Seguridad y configuración](#sec) | 17 | 17 | 0 |
+| [Seguridad y configuración](#sec) | 18 | 18 | 0 |
 | [Gestión de retos](#chal) | 26 | 26 | 0 |
 | [Participantes y pagos](#part) | 11 | 11 | 0 |
-| [Actividades y validación](#act) | 29 | 29 | 0 |
+| [Actividades y validación](#act) | 33 | 33 | 0 |
 | [Resultados y premiación](#res) | 6 | 6 | 0 |
 | [Reglas de puntaje](#score) | 8 | 8 | 0 |
 | [Finanzas](#fin) | 11 | 11 | 0 |
-| [Carga de archivos](#up) | 11 | 11 | 0 |
+| [Carga de archivos](#up) | 14 | 14 | 0 |
 | [Importación masiva](#imp) | 12 | 12 | 0 |
 | [Interfaz y navegación](#ui) | 14 | 14 | 0 |
 | [Salud del servicio](#health) | 8 | 8 | 0 |
@@ -898,6 +898,7 @@
 | [TC-SEC-15](#tc-sec-15) | La web envía cabeceras de seguridad | Alta | Seguridad | ✅ Aprobado |
 | [TC-SEC-16](#tc-sec-16) | El límite de login distingue clientes detrás de la cadena de proxies | Alta | Seguridad | ✅ Aprobado (manual) |
 | [TC-SEC-17](#tc-sec-17) | Ninguna respuesta expone la URL ni el id de un comprobante | Alta | Seguridad | ✅ Aprobado |
+| [TC-SEC-18](#tc-sec-18) | Ninguna respuesta trae un enlace permanente a una foto privada | Alta | Seguridad | ✅ Aprobado |
 
 <a id="tc-sec-01"></a>
 
@@ -1481,6 +1482,40 @@
 | ✅ | API e2e | `platform-rules.e2e-spec.ts` | SEC: el admin conserva la lista de inscritos con email y pago, más me |
 | ✅ | UI | `11-privacy.spec.ts` | la lista de retos activos no trae inscritos y el pago propio va en me |
 | ✅ | UI | `11-privacy.spec.ts` | el detalle del reto se proyecta por rol |
+
+<a id="tc-sec-18"></a>
+
+### TC-SEC-18 · Ninguna respuesta trae un enlace permanente a una foto privada
+
+| Módulo | Prioridad | Tipo | Paso de la guía | Estado |
+|---|---|---|---|---|
+| Seguridad y configuración | Alta | Seguridad | 6.1 | ✅ Aprobado |
+
+**Precondiciones**
+
+- Actividades con fotos privadas, no privadas e importadas.
+
+**Datos de prueba:** GET /api/activities, /me, /pending y /:id
+
+**Pasos**
+
+1. Leer las actividades como dueño y como admin.
+2. Leer como otro participante.
+
+**Resultado esperado**
+
+- Cada foto trae isPrivate y thumbUrl; en las privadas el enlace vence y url no abre nada.
+- Ningún participante recibe fotos de otro.
+
+**Validación automatizada**
+
+| | Suite | Archivo | Prueba |
+|---|---|---|---|
+| ✅ | Unitaria | `upload-policy.spec.ts` | clasifica privado y público, en Cloudinary y en local, con su formato |
+| ✅ | Unitaria | `upload.service.spec.ts` | una pública en Cloudinary usa su derivada pública; en local y las importadas, la URL guardada |
+| ✅ | Unitaria | `activities.service.spec.ts` | cada foto sale con isPrivate y thumbUrl, y conserva sus campos |
+| ✅ | API e2e | `activity-photo-access.e2e-spec.ts` | PHOTO: ninguna respuesta trae un enlace permanente a una privada ni fotos de otro |
+| ✅ | UI | `11-privacy.spec.ts` | cada foto lleva isPrivate y thumbUrl y un participante solo recibe las suyas |
 
 <a id="chal"></a>
 
@@ -3016,6 +3051,10 @@
 | [TC-ACT-29](#tc-act-29) | Corregir y reenviar una actividad rechazada (API) | Alta | Funcional | ✅ Aprobado |
 | [TC-ACT-30](#tc-act-30) | Historial de rechazos: se guarda, solo lo ven el dueño y el admin, y se borra al retirar | Alta | Seguridad | ✅ Aprobado |
 | [TC-ACT-31](#tc-act-31) | Reenvío y revisión simultáneos: gana una sola | Alta | Integración | ✅ Aprobado |
+| [TC-ACT-32](#tc-act-32) | Miniaturas privadas con enlace temporal | Alta | Seguridad | ✅ Aprobado |
+| [TC-ACT-33](#tc-act-33) | Abrir una foto en tamaño de vista | Alta | Seguridad | ✅ Aprobado |
+| [TC-ACT-34](#tc-act-34) | Selector de privacidad al subir | Alta | UI | ✅ Aprobado |
+| [TC-ACT-35](#tc-act-35) | La privacidad no cambia al reenviar | Media | Funcional | ✅ Aprobado |
 
 <a id="tc-act-01"></a>
 
@@ -4086,6 +4125,155 @@
 | ✅ | API e2e | `platform-rules.e2e-spec.ts` | RESUB: retirar primero y validar después: 204 y luego 404, nunca 500 |
 | ✅ | API e2e | `platform-rules.e2e-spec.ts` | RESUB: si la fila está retenida más de 5 s, validar responde 409 "La actividad se está modificando…" y no cambia nada |
 
+<a id="tc-act-32"></a>
+
+### TC-ACT-32 · Miniaturas privadas con enlace temporal
+
+| Módulo | Prioridad | Tipo | Paso de la guía | Estado |
+|---|---|---|---|---|
+| Actividades y validación | Alta | Seguridad | 5.1 | ✅ Aprobado |
+
+**Precondiciones**
+
+- Actividad con una foto privada y otra no privada.
+
+**Datos de prueba:** thumbUrl de cada foto; rutas /uploads
+
+**Pasos**
+
+1. Abrir la miniatura privada sin sesión.
+2. Abrirla vencida o alterada.
+3. Pedir las rutas estáticas de ambas fotos.
+4. Cargar muchas miniaturas seguidas.
+
+**Resultado esperado**
+
+- La miniatura privada sirve la imagen hasta vencer, con Cache-Control: private; vencida o alterada responde 403 "Enlace vencido o no válido".
+- La ruta estática de la privada responde 404 y la de la pública 200.
+- Una cola completa no recibe 429.
+- Con Cloudinary la API pide la derivada con una URL firmada que no sale del servidor.
+
+**Validación automatizada**
+
+| | Suite | Archivo | Prueba |
+|---|---|---|---|
+| ✅ | Unitaria | `upload.service.spec.ts` | una privada recibe una miniatura propia de 10 a 15 minutos, igual dentro del intervalo |
+| ✅ | Unitaria | `upload.service.spec.ts` | un enlace vencido, alterado, de otro arranque o con un id ajeno responde 403 |
+| ✅ | Unitaria | `upload.service.spec.ts` | con Cloudinary pide la derivada con una URL firmada que no sale del servidor |
+| ✅ | Unitaria | `upload.service.spec.ts` | sin derivada responde 404 y cualquier otro fallo 502 |
+| ✅ | Unitaria | `upload.service.spec.ts` | en local sirve solo el archivo privado, para las dos variantes, sin salir de la carpeta |
+| ✅ | Unitaria | `upload-policy.spec.ts` | nada privado se sirve de forma estática, ni escrito de otra forma |
+| ✅ | Unitaria | `upload.controller.spec.ts` | tiene límite propio de 600 por minuto, para no cortar una cola de validación completa |
+| ✅ | API e2e | `activity-photo-access.e2e-spec.ts` | PHOTO: lo privado no se sirve de forma estática y lo no privado sí |
+| ✅ | API e2e | `activity-photo-access.e2e-spec.ts` | PHOTO: la miniatura privada sirve el archivo sin sesión y con cabeceras privadas |
+| ✅ | API e2e | `activity-photo-access.e2e-spec.ts` | PHOTO: un enlace vencido o alterado responde 403 Enlace vencido o no válido |
+| ✅ | API e2e | `activity-photo-access.e2e-spec.ts` | PHOTO: muchas miniaturas seguidas no reciben 429 |
+
+<a id="tc-act-33"></a>
+
+### TC-ACT-33 · Abrir una foto en tamaño de vista
+
+| Módulo | Prioridad | Tipo | Paso de la guía | Estado |
+|---|---|---|---|---|
+| Actividades y validación | Alta | Seguridad | 5.1 | ✅ Aprobado |
+
+**Precondiciones**
+
+- Actividad con fotos; su dueño, un admin y otro participante.
+
+**Datos de prueba:** GET /api/activities/:id/photos/:photoId/link
+
+**Pasos**
+
+1. Pedir el enlace como dueño y como admin.
+2. Pedirlo como otro participante.
+3. Pedir una foto que no es de la actividad.
+
+**Resultado esperado**
+
+- Dueño y admin reciben { url, expiresAt } con Cache-Control: no-store; expiresAt es null en las no privadas.
+- Otro participante recibe 403 "No puedes ver esta actividad".
+- Una foto ajena a la actividad responde 404 "Foto no encontrada".
+
+**Validación automatizada**
+
+| | Suite | Archivo | Prueba |
+|---|---|---|---|
+| ✅ | Unitaria | `upload.service.spec.ts` | el enlace de vista vence a los 5 minutos si es privada y no vence si no lo es |
+| ✅ | Unitaria | `activities.service.spec.ts` | el enlace de vista lo reciben el dueño y el admin; la privada vence y las demás no |
+| ✅ | Unitaria | `activities.service.spec.ts` | el enlace de vista responde 403 a otro participante y 404 a una foto o actividad que no está |
+| ✅ | API e2e | `activity-photo-access.e2e-spec.ts` | PHOTO: dueño y admin reciben el enlace de vista; la no privada, su URL sin vencimiento |
+| ✅ | API e2e | `activity-photo-access.e2e-spec.ts` | PHOTO: otro participante recibe 403 y una foto o actividad que no está, 404 |
+
+<a id="tc-act-34"></a>
+
+### TC-ACT-34 · Selector de privacidad al subir
+
+| Módulo | Prioridad | Tipo | Paso de la guía | Estado |
+|---|---|---|---|---|
+| Actividades y validación | Alta | UI | 4.2 | ✅ Aprobado |
+
+**Precondiciones**
+
+- Participante inscrito en un reto activo y un administrador.
+
+**Datos de prueba:** Foto del entrenamiento y captura de FC
+
+**Pasos**
+
+1. Elegir los archivos y marcar la captura como "No privada".
+2. Registrar y abrir la cola de validación como admin.
+3. Rechazar y abrir "Corregir y reenviar".
+
+**Resultado esperado**
+
+- Cada foto viene "Privada (recomendado)"; con "No privada" aparece la advertencia, con la de datos de salud en la captura.
+- La cola muestra las dos miniaturas y la insignia "No privada"; "Ver foto" abre una pestaña sin opener.
+- Si falla aparece "No se pudo abrir la foto. Intenta de nuevo.".
+- El reenvío muestra la privacidad de las fotos guardadas sin permitir cambiarla.
+
+**Validación automatizada**
+
+| | Suite | Archivo | Prueba |
+|---|---|---|---|
+| ✅ | Web (unitaria) | `photo-privacy.test.ts` | foto no privada: la captura de FC avisa primero de los datos de salud |
+| ✅ | Web (unitaria) | `photo-privacy.test.ts` | foto guardada: la privacidad se muestra como Privada o No privada |
+| ✅ | Web (unitaria) | `private-link.test.ts` | foto privada: abre la pestaña sin opener antes de pedir el enlace y avisa si falla |
+| ✅ | UI | `21-activity-photo-privacy.spec.ts` | cada foto viene privada y la captura marcada No privada advierte de los datos de salud |
+| ✅ | UI | `21-activity-photo-privacy.spec.ts` | ve las dos miniaturas y la insignia No privada, y abre cada foto sin opener |
+| ✅ | UI | `21-activity-photo-privacy.spec.ts` | muestra la privacidad de cada foto guardada sin permitir cambiarla |
+
+<a id="tc-act-35"></a>
+
+### TC-ACT-35 · La privacidad no cambia al reenviar
+
+| Módulo | Prioridad | Tipo | Paso de la guía | Estado |
+|---|---|---|---|---|
+| Actividades y validación | Media | Funcional | 4.4 | ✅ Aprobado |
+
+**Precondiciones**
+
+- Actividad rechazada con una foto privada.
+
+**Datos de prueba:** PUT /api/activities/:id/resubmission
+
+**Pasos**
+
+1. Reenviar conservando la foto privada con otra etiqueta.
+
+**Resultado esperado**
+
+- La foto sigue privada y conserva su URL.
+- Para cambiar la privacidad hay que quitarla y volver a subirla.
+
+**Validación automatizada**
+
+| | Suite | Archivo | Prueba |
+|---|---|---|---|
+| ✅ | Unitaria | `activities.resubmission.spec.ts` | una foto privada se conserva y reetiqueta sin cambiar su URL, llegue o no con firma de entrega |
+| ✅ | Web (unitaria) | `resubmission.test.ts` | reenvío: la privacidad y la miniatura se muestran pero no viajan en el cuerpo |
+| ✅ | API e2e | `activity-photo-access.e2e-spec.ts` | PHOTO: al reenviar, la privada conservada y reetiquetada sigue privada |
+
 <a id="res"></a>
 
 ## Resultados y premiación
@@ -4958,7 +5146,7 @@
 
 | | Suite | Archivo | Prueba |
 |---|---|---|---|
-| ✅ | Unitaria | `upload-policy.spec.ts` | clasifica autenticado, público anterior, local y externo, con su formato |
+| ✅ | Unitaria | `upload-policy.spec.ts` | clasifica privado y público, en Cloudinary y en local, con su formato |
 | ✅ | Unitaria | `upload-policy.spec.ts` | una URL del seed es externa, y sin Cloudinary nada se firma como autenticado |
 | ✅ | Unitaria | `upload-policy.spec.ts` | las rutas de comprobantes no se sirven de forma estática, ni escritas de otra forma |
 | ✅ | Unitaria | `upload.service.spec.ts` | un autenticado recibe una descarga firmada de 5 minutos, nunca la URL guardada |
@@ -5034,6 +5222,9 @@
 | [TC-UP-09](#tc-up-09) | Reporte de archivos huérfanos | Media | Funcional | ✅ Aprobado |
 | [TC-UP-10](#tc-up-10) | Comprobantes con entrega autenticada | Alta | Seguridad | ✅ Aprobado |
 | [TC-UP-11](#tc-up-11) | Borrado y huérfanos con los dos tipos de entrega | Media | Funcional | ✅ Aprobado |
+| [TC-UP-12](#tc-up-12) | Firma según la privacidad elegida | Alta | Seguridad | ✅ Aprobado |
+| [TC-UP-13](#tc-up-13) | Propiedad con las dos formas de entrega | Alta | Seguridad | ✅ Aprobado |
+| [TC-UP-14](#tc-up-14) | Borrado y huérfanos de fotos privadas | Media | Funcional | ✅ Aprobado |
 
 <a id="tc-up-01"></a>
 
@@ -5067,7 +5258,7 @@
 
 | | Suite | Archivo | Prueba |
 |---|---|---|---|
-| ✅ | Unitaria | `upload.service.spec.ts` | firma allowed_formats, folder y timestamp, y sube siempre como image |
+| ✅ | Unitaria | `upload.service.spec.ts` | una foto pública firma allowed_formats, folder y timestamp, y sube siempre como image |
 | ✅ | Unitaria | `upload.service.spec.ts` | el comprobante acepta PDF y respeta UPLOAD_MAX_BYTES |
 | ✅ | Unitaria | `upload-policy.spec.ts` | la carpeta incluye el reto, el usuario y el propósito |
 | ✅ | Unitaria | `upload-policy.spec.ts` | normalizeBase quita barras y rechaza caracteres que romperían las carpetas |
@@ -5405,17 +5596,17 @@
 
 - Participante de un reto activo.
 
-**Datos de prueba:** POST /api/upload/sign con payment-proof y activity; comprobante con URL /image/upload/ (Cloudinary)
+**Datos de prueba:** POST /api/upload/sign con payment-proof; comprobante con URL /image/upload/ (Cloudinary)
 
 **Pasos**
 
-1. Pedir ambas firmas.
+1. Pedir la firma del comprobante.
 2. Enviar un comprobante con una URL pública.
 3. Enviar el comprobante autenticado y revisar la URL guardada.
 
 **Resultado esperado**
 
-- La firma del comprobante incluye type: authenticated y la web lo reenvía tal cual; la de actividad no lleva type.
+- La firma del comprobante incluye type: authenticated y la web lo reenvía tal cual, sin eager.
 - La URL pública se rechaza con 400 "El comprobante debe subirse desde la plataforma".
 - La URL guardada no tiene el segmento s--…--.
 
@@ -5423,7 +5614,7 @@
 
 | | Suite | Archivo | Prueba |
 |---|---|---|---|
-| ✅ | Unitaria | `upload.service.spec.ts` | el comprobante firma también type=authenticated y lo devuelve; la actividad no lleva type |
+| ✅ | Unitaria | `upload.service.spec.ts` | el comprobante firma también type=authenticated y lo devuelve, sin eager |
 | ✅ | Unitaria | `upload-policy.spec.ts` | un comprobante acepta PDF |
 | ✅ | Unitaria | `upload-policy.spec.ts` | un comprobante rechaza la URL pública |
 | ✅ | Unitaria | `upload-policy.spec.ts` | un comprobante rechaza la URL autenticada sin firma de entrega |
@@ -5431,13 +5622,11 @@
 | ✅ | Unitaria | `upload-policy.spec.ts` | un comprobante rechaza otra cuenta |
 | ✅ | Unitaria | `upload-policy.spec.ts` | un comprobante rechaza la URL de otro archivo |
 | ✅ | Unitaria | `upload-policy.spec.ts` | un comprobante rechaza una query |
-| ✅ | Unitaria | `upload-policy.spec.ts` | una foto de actividad no cambia de regla: la URL autenticada no vale |
 | ✅ | Unitaria | `upload-policy.spec.ts` | la URL guardada pierde la firma de entrega |
 | ✅ | Unitaria | `upload-policy.spec.ts` | las demás URL se guardan tal cual |
 | ✅ | Unitaria | `challenges.service.spec.ts` | guarda la URL sin la firma de entrega y responde sin URL ni id del comprobante |
 | ✅ | Unitaria | `challenges.service.spec.ts` | rechaza la URL pública de la propia carpeta y no guarda nada |
 | ✅ | Web (unitaria) | `signed-upload.test.ts` | el comprobante reenvía type tal como llegó firmado |
-| ✅ | Web (unitaria) | `signed-upload.test.ts` | una foto de actividad no lleva type |
 
 <a id="tc-up-11"></a>
 
@@ -5472,6 +5661,120 @@
 | ✅ | Unitaria | `upload.service.spec.ts` | un comprobante que no está en ningún tipo no existía, y un error no se reintenta |
 | ✅ | Scripts (node:test) | `cloudinary-assets.test.mjs` | el reporte lista los archivos públicos y autenticados, con su tipo de entrega |
 | ✅ | API e2e | `asset-cleanup.e2e-spec.ts` | CLEAN: en modo local lista el archivo huérfano y no el referenciado, sin borrar nada |
+
+<a id="tc-up-12"></a>
+
+### TC-UP-12 · Firma según la privacidad elegida
+
+| Módulo | Prioridad | Tipo | Paso de la guía | Estado |
+|---|---|---|---|---|
+| Carga de archivos | Alta | Seguridad | 4.2 | ✅ Aprobado |
+
+**Precondiciones**
+
+- Participante inscrito en un reto activo.
+
+**Datos de prueba:** POST /api/upload/sign con visibility ausente, private y public
+
+**Pasos**
+
+1. Pedir la firma activity sin visibility, con private y con public.
+2. Pedir payment-proof con public.
+3. Enviar a la web la firma y subir el archivo.
+
+**Resultado esperado**
+
+- Sin valor y con private la firma incluye type: authenticated y eager; con public no incluye ninguno.
+- El comprobante público responde 400 "Los comprobantes siempre son privados"; otro valor responde 400.
+- La web reenvía type y eager tal como llegaron firmados.
+
+**Validación automatizada**
+
+| | Suite | Archivo | Prueba |
+|---|---|---|---|
+| ✅ | Unitaria | `upload.service.spec.ts` | una foto privada (por defecto) firma además eager y type=authenticated, y los devuelve |
+| ✅ | Unitaria | `upload.service.spec.ts` | una foto pública firma allowed_formats, folder y timestamp, y sube siempre como image |
+| ✅ | Unitaria | `upload.service.spec.ts` | un comprobante público responde 400 |
+| ✅ | Web (unitaria) | `signed-upload.test.ts` | una foto privada reenvía type y eager tal como llegaron firmados |
+| ✅ | Web (unitaria) | `signed-upload.test.ts` | una foto no privada no lleva type ni eager |
+| ✅ | API e2e | `activity-photo-access.e2e-spec.ts` | PHOTO: la firma sigue la privacidad elegida y un comprobante público responde 400 |
+
+<a id="tc-up-13"></a>
+
+### TC-UP-13 · Propiedad con las dos formas de entrega
+
+| Módulo | Prioridad | Tipo | Paso de la guía | Estado |
+|---|---|---|---|---|
+| Carga de archivos | Alta | Seguridad | 4.2 | ✅ Aprobado |
+
+**Precondiciones**
+
+- Participante con archivos en su carpeta de actividad.
+
+**Datos de prueba:** URL pública y autenticada (Cloudinary); ruta pública y privada (local)
+
+**Pasos**
+
+1. Registrar con cada forma de URL de la carpeta propia.
+2. Probar otra carpeta, otro tipo de entrega y una URL alterada.
+
+**Resultado esperado**
+
+- Se aceptan la URL pública y la autenticada de la carpeta propia.
+- Lo demás responde 400 "La foto debe subirse desde la plataforma".
+- La URL privada se guarda sin el segmento s--…--.
+
+**Validación automatizada**
+
+| | Suite | Archivo | Prueba |
+|---|---|---|---|
+| ✅ | Unitaria | `upload-policy.spec.ts` | una foto de actividad admite la entrega pública y la autenticada de la carpeta propia |
+| ✅ | Unitaria | `upload-policy.spec.ts` | una foto de actividad rechaza otro tipo de entrega |
+| ✅ | Unitaria | `upload-policy.spec.ts` | una foto de actividad rechaza la autenticada sin firma de entrega |
+| ✅ | Unitaria | `upload-policy.spec.ts` | una foto de actividad rechaza una firma de entrega en la ruta pública |
+| ✅ | Unitaria | `upload-policy.spec.ts` | una foto de actividad rechaza una firma de entrega vacía |
+| ✅ | Unitaria | `upload-policy.spec.ts` | una foto de actividad rechaza una transformación en la ruta |
+| ✅ | Unitaria | `upload-policy.spec.ts` | una foto de actividad rechaza la autenticada de otra carpeta |
+| ✅ | Unitaria | `upload-policy.spec.ts` | una foto de actividad rechaza la autenticada con otra cuenta |
+| ✅ | Unitaria | `upload-policy.spec.ts` | una foto de actividad rechaza un PDF autenticado |
+| ✅ | Unitaria | `upload-policy.spec.ts` | una foto de actividad rechaza una query en la autenticada |
+| ✅ | Unitaria | `upload-policy.spec.ts` | acepta la ruta pública y la privada del simulador, y ninguna otra carpeta |
+| ✅ | Unitaria | `upload-policy.spec.ts` | una carpeta base que empiece por _private se rechaza |
+| ✅ | Unitaria | `upload.service.spec.ts` | type=authenticated guarda en _private y devuelve la ruta privada; sin él, la pública |
+| ✅ | Unitaria | `activities.service.spec.ts` | guarda una foto autenticada sin su firma de entrega |
+
+<a id="tc-up-14"></a>
+
+### TC-UP-14 · Borrado y huérfanos de fotos privadas
+
+| Módulo | Prioridad | Tipo | Paso de la guía | Estado |
+|---|---|---|---|---|
+| Carga de archivos | Media | Funcional | 8.4 | ✅ Aprobado |
+
+**Precondiciones**
+
+- Fotos privadas y públicas guardadas.
+
+**Datos de prueba:** deleteAsset; node scripts/cloudinary-orphans.mjs --local
+
+**Pasos**
+
+1. Borrar una foto privada, una pública y una inexistente.
+2. Generar el reporte local con un huérfano privado.
+
+**Resultado esperado**
+
+- deleteAsset prueba authenticated y después upload; en modo local busca primero en _private.
+- El reporte local lista los archivos privados con su tipo.
+
+**Validación automatizada**
+
+| | Suite | Archivo | Prueba |
+|---|---|---|---|
+| ✅ | Unitaria | `upload.service.spec.ts` | ok es borrado, not found es no existía, otro resultado lanza y los errores de red se propagan |
+| ✅ | Unitaria | `upload.service.spec.ts` | busca primero entre los privados y después entre los públicos |
+| ✅ | Scripts (node:test) | `local-assets.test.mjs` | huérfanos locales: lista los archivos públicos y los privados con el mismo id |
+| ✅ | Scripts (node:test) | `local-assets.test.mjs` | huérfanos locales: sin carpeta de subidas no hay nada que listar |
 
 <a id="imp"></a>
 

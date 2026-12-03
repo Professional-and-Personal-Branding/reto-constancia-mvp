@@ -36,7 +36,8 @@ test('el formulario guía y bloquea hasta cumplir la regla de FC', async ({ page
   await expect(page.locator('main')).toContainText('al menos 20 min de registro');
 
   const submit = page.getByRole('button', { name: /Registrar actividad/ });
-  const warning = page.locator('[role="status"]');
+  // Las regiones de aviso de privacidad de cada foto existen vacías: se busca la de la regla de FC
+  const warning = page.locator('[role="status"]').filter({ hasText: 'Para registrar' });
 
   await page.getByLabel('Fecha').fill(DATE);
   await page.getByLabel('Duración (min)').fill('40');

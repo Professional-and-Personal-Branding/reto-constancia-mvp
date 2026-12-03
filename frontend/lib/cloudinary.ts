@@ -1,6 +1,6 @@
 import { api, ApiError, getTokens } from './api';
 import { signedUploadFields } from './signed-upload';
-import type { CloudinarySignature, UploadPurpose } from './types';
+import type { CloudinarySignature, PhotoVisibility, UploadPurpose } from './types';
 import { sizeMessage, storageErrorMessage } from './upload-errors';
 
 export interface UploadedAsset {
@@ -25,18 +25,20 @@ function apiMessage(e: unknown): string | null {
  * Sube un archivo directo a Cloudinary (o al simulador local) con una firma del backend.
  * La carpeta la decide el servidor según el reto y el propósito (spec upload-guardrails).
  * Devuelve la URL y el public_id para guardarlos en la actividad o el comprobante (la URL de un
- * comprobante es de entrega autenticada: no se usa para mostrarlo).
+ * archivo privado es de entrega autenticada: no se usa para mostrarlo). Sin `visibility` la API
+ * firma como privado.
  */
 export async function uploadToCloudinary(
   file: File,
   challengeId: string,
   purpose: UploadPurpose,
+  visibility?: PhotoVisibility,
 ): Promise<UploadedAsset> {
   let sig: CloudinarySignature;
   try {
     sig = await api<CloudinarySignature>('/upload/sign', {
       method: 'POST',
-      body: { challengeId, purpose },
+      body: { challengeId, purpose, visibility },
     });
   } catch (e) {
     const message = apiMessage(e);

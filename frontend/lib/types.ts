@@ -96,6 +96,10 @@ export interface ActivityPhoto {
   cloudinaryId: string;
   type: PhotoType;
   uploadedAt: string;
+  /** La eligió privada al subirla: `url` no la abre */
+  isPrivate: boolean;
+  /** Miniatura para mostrarla; en las privadas es un enlace que vence */
+  thumbUrl: string;
 }
 
 /** Un rechazo del historial de la actividad (sin la identidad del admin) */
@@ -219,6 +223,8 @@ export interface ChallengeFinance {
 
 export type UploadPurpose = 'activity' | 'payment-proof';
 
+export type PhotoVisibility = 'private' | 'public';
+
 export interface CloudinarySignature {
   signature: string;
   timestamp: number;
@@ -231,8 +237,10 @@ export interface CloudinarySignature {
   allowedFormats: string;
   maxBytes: number;
   local?: boolean;
-  /** Solo comprobantes: tipo de entrega firmado; se reenvía tal cual en `type` */
+  /** Solo archivos privados: tipo de entrega firmado; se reenvía tal cual en `type` */
   type?: 'authenticated';
+  /** Solo fotos privadas: derivadas firmadas; se reenvían tal cual en `eager` */
+  eager?: string;
 }
 
 export interface ImportPreviewRow {

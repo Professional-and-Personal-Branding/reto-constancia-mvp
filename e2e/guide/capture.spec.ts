@@ -264,7 +264,8 @@ test.describe('Participante', () => {
     await page.getByLabel('Duración (min)').fill('45');
     await page.getByLabel('Distancia (km, opcional)').fill('7.2');
     await page.getByLabel('Minutos con FC').fill('12');
-    await expect(page.locator('[role="status"]')).toContainText('20');
+    // Las regiones de aviso de privacidad de cada foto existen vacías: se busca la de la regla de FC
+    await expect(page.locator('[role="status"]').filter({ hasText: 'Para registrar' })).toContainText('20');
     await expect(page.getByRole('button', { name: /Registrar actividad/ })).toBeDisabled();
     await shot(page, '10-subir-bloqueado.jpg');
 

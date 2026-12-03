@@ -44,7 +44,7 @@ test('si la API falla cierra la pestaña y avisa en español', async () => {
     },
     () => tab,
   );
-  assert.deepEqual(result, { status: 'error' });
+  assert.deepEqual(result, { status: 'error', message: PROOF_ERROR_MESSAGE });
   assert.deepEqual(log, ['close']);
   assert.equal(PROOF_ERROR_MESSAGE, 'No se pudo abrir el comprobante. Intenta de nuevo.');
 });

@@ -7,6 +7,22 @@ Versionado [SemVer](https://semver.org/lang/es/).
 
 ### Seguridad
 
+- Fotos de actividad privadas. Al subir cada foto el participante elige si es privada; viene privada,
+  también las capturas de frecuencia cardíaca. Las privadas se suben a Cloudinary con entrega
+  `authenticated` y dos derivadas (miniatura y tamaño de vista), la base guarda la URL sin la firma de
+  entrega y solo se abren con enlaces de la API que vencen (10 minutos las miniaturas, 5 la vista). La
+  «No privada» conserva un enlace permanente, con advertencia al elegirla; dentro de la plataforma
+  cualquier foto la ven solo su dueño y los administradores. La privacidad no se cambia después: se
+  vuelve a subir la foto. Rutas nuevas: `GET /upload/photo` y
+  `GET /activities/:id/photos/:photoId/link`. La cola de validación muestra miniaturas, el botón
+  «Ver foto» y la insignia «No privada».
+- **Cambia el contrato de la API** (API y web se despliegan juntas): `POST /upload/sign` acepta
+  `visibility` (`private` por omisión; `public` solo para fotos) y devuelve `type` y `eager` para las
+  privadas; cada foto trae `isPrivate` y `thumbUrl`. Sin migraciones, sin dependencias nuevas y sin
+  variables nuevas. Las fotos subidas antes quedan como no privadas y las importadas no cambian.
+  Antes del primer despliegue y de la primera foto real: el conteo de fotos públicas y las
+  verificaciones V10 a V16 del runbook. Al volver atrás, las fotos privadas subidas con esta versión
+  no se ven en la web hasta desplegarla de nuevo.
 - Comprobantes de pago privados. Antes, quien obtenía el enlace de un comprobante podía abrirlo para
   siempre y sin iniciar sesión. Ahora se suben a Cloudinary con entrega `authenticated`, la base guarda
   la URL sin la firma de entrega y se abren solo con un enlace que vence a los 5 minutos, pedido por su

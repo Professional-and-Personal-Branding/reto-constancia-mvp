@@ -6,8 +6,8 @@ import { isPrivateUploadPath } from './upload-policy';
 
 /**
  * Archivos subidos en modo local (simulador de Cloudinary; en producción se usa Cloudinary).
- * Las fotos de actividad se sirven de forma estática; los comprobantes responden 404 y solo se
- * abren con el enlace firmado (spec upload-guardrails).
+ * Las fotos no privadas se sirven de forma estática; los comprobantes y lo guardado en
+ * `_private` responden 404 y solo se abren con un enlace firmado (spec upload-guardrails).
  */
 export function applyLocalUploads(app: NestExpressApplication): void {
   app.use('/uploads', (req: Request, res: Response, next: NextFunction) => {

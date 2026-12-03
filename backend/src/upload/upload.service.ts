@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   ForbiddenException,
   Injectable,
@@ -11,12 +12,15 @@ import { v2 as cloudinary } from 'cloudinary';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import { promises as fs } from 'fs';
 import { basename, dirname, extname, join, resolve, sep } from 'path';
+import { Readable } from 'stream';
 
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ALLOWED_FORMATS,
   allowedExtensions,
-  classifyProofUrl,
+  AssetLocation,
+  canonicalDeliveryUrl,
+  classifyAssetUrl,
   DEFAULT_MAX_BYTES,
   folderFor,
   FORMAT_MESSAGE,
@@ -24,7 +28,17 @@ import {
   normalizeBase,
   parseFolder,
   ParsedFolder,
+  PHOTO_EAGER,
+  PHOTO_EAGER_LIST,
+  PHOTO_THUMB_BUCKET_SECONDS,
+  PHOTO_THUMB_TTL_SECONDS,
+  PHOTO_VARIANTS,
+  PHOTO_VIEW_TTL_SECONDS,
+  PhotoVariant,
+  PhotoVisibility,
+  PRIVATE_DIR,
   PROOF_LINK_TTL_SECONDS,
+  PUBLIC_PROOF_MESSAGE,
   UploadPurpose,
 } from './upload-policy';
 
@@ -41,8 +55,26 @@ export interface CloudinarySignature {
   maxBytes: number;
   /** true cuando el backend simula Cloudinary guardando en disco (modo local/dev). */
   local?: boolean;
-  /** Solo comprobantes: tipo de entrega firmado; el cliente lo reenvía tal cual en `type`. */
+  /** Solo archivos privados: tipo de entrega firmado; el cliente lo reenvía tal cual en `type`. */
   type?: 'authenticated';
+  /** Solo fotos privadas: derivadas firmadas; el cliente las reenvía tal cual en `eager`. */
+  eager?: string;
+}
+
+/** Enlace para ver una foto en tamaño de vista; `expiresAt` es null si no vence. */
+export type PhotoAccess = ProofAccess;
+
+export interface PrivatePhotoFile {
+  content: Buffer | Readable;
+  contentType: string;
+  /** Segundos que le quedan al enlace */
+  maxAge: number;
+}
+
+/** Datos de una foto guardada de los que salen sus enlaces. */
+export interface StoredPhoto {
+  url: string;
+  cloudinaryId: string;
 }
 
 /** Enlace para abrir un comprobante; `expiresAt` es null cuando el archivo ya era público. */
@@ -57,6 +89,9 @@ export interface LocalProofFile {
 }
 
 const LOCAL_LINK_MESSAGE = 'Enlace vencido o no válido';
+const PHOTO_NOT_FOUND_MESSAGE = 'Foto no encontrada';
+const PHOTO_UNAVAILABLE_MESSAGE = 'No se pudo cargar la foto';
+const PHOTO_FETCH_TIMEOUT_MS = 30_000;
 
 const CONTENT_TYPES: Record<string, string> = {
   '.heic': 'image/heic',
@@ -95,7 +130,7 @@ export class UploadService implements OnModuleInit {
   private maxBytes = DEFAULT_MAX_BYTES;
   /** Carpeta física donde se guardan los archivos en modo local. */
   private readonly uploadsDir = join(process.cwd(), 'uploads');
-  /** Firma los enlaces locales de comprobantes: nueva en cada arranque, sin configuración. */
+  /** Firma los enlaces propios (comprobantes locales y fotos): nueva en cada arranque. */
   private readonly localLinkKey = randomBytes(32);
 
   constructor(
@@ -160,12 +195,27 @@ export class UploadService implements OnModuleInit {
    * - Con Cloudinary configurado: firma real hacia la API de Cloudinary.
    * - Sin Cloudinary (dev): apunta al endpoint local que simula el upload.
    */
-  signUpload(challengeId: string, userId: string, purpose: UploadPurpose): CloudinarySignature {
+  signUpload(
+    challengeId: string,
+    userId: string,
+    purpose: UploadPurpose,
+    visibility: PhotoVisibility = 'private',
+  ): CloudinarySignature {
+    if (purpose === 'payment-proof' && visibility !== 'private') {
+      throw new BadRequestException(PUBLIC_PROOF_MESSAGE);
+    }
     const timestamp = Math.round(Date.now() / 1000);
     const folder = folderFor(this.baseFolder, challengeId, userId, purpose);
     const allowedFormats = ALLOWED_FORMATS[purpose];
-    // Los comprobantes se guardan con entrega autenticada (spec upload-guardrails)
-    const delivery = purpose === 'payment-proof' ? ({ type: 'authenticated' } as const) : {};
+    // Lo privado se guarda con entrega autenticada (spec upload-guardrails); una foto privada
+    // además genera sus derivadas al subir, porque después no se pueden crear
+    const delivery: { type?: 'authenticated'; eager?: string } =
+      visibility === 'public'
+        ? {}
+        : {
+            ...(purpose === 'activity' && { eager: PHOTO_EAGER_LIST }),
+            type: 'authenticated',
+          };
 
     if (this.localMode) {
       return {
@@ -212,18 +262,16 @@ export class UploadService implements OnModuleInit {
    * misma vida; un comprobante público anterior o una URL externa se devuelven tal cual.
    */
   proofAccess(storedUrl: string, publicId: string | null): ProofAccess {
-    const { kind, format } = classifyProofUrl(storedUrl, {
-      cloudName: this.localMode ? undefined : this.cloudName,
-      local: this.localMode,
-      publicBaseUrl: this.publicBaseUrl,
-    });
-    if (!publicId || (kind !== 'authenticated' && kind !== 'local')) {
+    const { visibility, store, format } = this.classify(storedUrl);
+    // En modo local todo comprobante se abre con enlace firmado: la ruta estática no lo sirve
+    const protectedFile = store === 'local' || (store === 'cloudinary' && visibility === 'private');
+    if (!publicId || !protectedFile) {
       return { url: storedUrl, expiresAt: null };
     }
 
     const exp = Math.floor(Date.now() / 1000) + PROOF_LINK_TTL_SECONDS;
     const expiresAt = new Date(exp * 1000).toISOString();
-    if (kind === 'authenticated') {
+    if (store === 'cloudinary') {
       // Se calcula aquí con el API secret: no cuesta ninguna llamada a Cloudinary
       const url = cloudinary.utils.private_download_url(publicId, format, {
         type: 'authenticated',
@@ -239,6 +287,150 @@ export class UploadService implements OnModuleInit {
     });
     const base = this.publicBaseUrl.replace(/\/+$/, '');
     return { url: `${base}/${this.apiPrefix}/upload/local/file?${query}`, expiresAt };
+  }
+
+  private classify(url: string): AssetLocation {
+    return classifyAssetUrl(url, {
+      cloudName: this.localMode ? undefined : this.cloudName,
+      local: this.localMode,
+      publicBaseUrl: this.publicBaseUrl,
+    });
+  }
+
+  /** URL que se guarda de un archivo autenticado: sin su firma de entrega. */
+  canonicalUrl(url: string): string {
+    return canonicalDeliveryUrl(url);
+  }
+
+  /** Privacidad y miniatura de una foto para las respuestas (spec activity-photo-access). */
+  photoLinks(photo: StoredPhoto): { isPrivate: boolean; thumbUrl: string } {
+    const { visibility, store } = this.classify(photo.url);
+    const isPrivate = visibility === 'private';
+    // Una foto importada o externa conserva su URL
+    if (!this.isManagedId(photo.cloudinaryId)) return { isPrivate, thumbUrl: photo.url };
+    if (isPrivate) {
+      // Vencimiento redondeado hacia arriba: las lecturas seguidas reutilizan la caché
+      const earliest = Math.floor(Date.now() / 1000) + PHOTO_THUMB_TTL_SECONDS;
+      const exp = Math.ceil(earliest / PHOTO_THUMB_BUCKET_SECONDS) * PHOTO_THUMB_BUCKET_SECONDS;
+      return { isPrivate, thumbUrl: this.photoUrl(photo.cloudinaryId, 'thumb', exp) };
+    }
+    return {
+      isPrivate,
+      thumbUrl:
+        store === 'cloudinary' ? this.publicDerivative(photo.cloudinaryId, 'thumb') : photo.url,
+    };
+  }
+
+  /** Enlace en tamaño de vista de una foto ya autorizada (spec activity-photo-access). */
+  photoAccess(photo: StoredPhoto): PhotoAccess {
+    const { visibility, store } = this.classify(photo.url);
+    if (!this.isManagedId(photo.cloudinaryId)) return { url: photo.url, expiresAt: null };
+    if (visibility === 'private') {
+      const exp = Math.floor(Date.now() / 1000) + PHOTO_VIEW_TTL_SECONDS;
+      return {
+        url: this.photoUrl(photo.cloudinaryId, 'view', exp),
+        expiresAt: new Date(exp * 1000).toISOString(),
+      };
+    }
+    const url =
+      store === 'cloudinary' ? this.publicDerivative(photo.cloudinaryId, 'view') : photo.url;
+    return { url, expiresAt: null };
+  }
+
+  /** URL pública (permanente) de una derivada de una foto no privada. */
+  private publicDerivative(publicId: string, variant: PhotoVariant): string {
+    return cloudinary.url(publicId, {
+      type: 'upload',
+      resource_type: 'image',
+      secure: true,
+      raw_transformation: PHOTO_EAGER[variant],
+      analytics: false,
+    });
+  }
+
+  /** Enlace propio, firmado y con vencimiento, a la ruta de fotos privadas. */
+  private photoUrl(publicId: string, variant: PhotoVariant, exp: number): string {
+    const query = new URLSearchParams({
+      id: publicId,
+      variant,
+      exp: String(exp),
+      sig: this.photoSignature(publicId, variant, String(exp)).toString('hex'),
+    });
+    const base = this.publicBaseUrl.replace(/\/+$/, '');
+    return `${base}/${this.apiPrefix}/upload/photo?${query}`;
+  }
+
+  /** El prefijo `photo` separa estas firmas de las de comprobantes. */
+  private photoSignature(publicId: string, variant: string, exp: string): Buffer {
+    return createHmac('sha256', this.localLinkKey)
+      .update(`photo\n${publicId}\n${variant}\n${exp}`)
+      .digest();
+  }
+
+  /**
+   * Foto privada de un enlace vigente. Con Cloudinary la API pide la derivada con una URL de
+   * entrega firmada que nunca sale del servidor (esas URL no vencen).
+   */
+  async readPrivatePhoto(
+    id: unknown,
+    variant: unknown,
+    exp: unknown,
+    sig: unknown,
+  ): Promise<PrivatePhotoFile> {
+    const now = Math.floor(Date.now() / 1000);
+    if (
+      typeof id !== 'string' ||
+      typeof variant !== 'string' ||
+      typeof exp !== 'string' ||
+      typeof sig !== 'string' ||
+      !(PHOTO_VARIANTS as readonly string[]).includes(variant) ||
+      !/^\d+$/.test(exp) ||
+      !/^[0-9a-f]{64}$/.test(sig) ||
+      !timingSafeEqual(Buffer.from(sig, 'hex'), this.photoSignature(id, variant, exp)) ||
+      Number(exp) < now ||
+      !this.isManagedId(id)
+    ) {
+      throw new ForbiddenException(LOCAL_LINK_MESSAGE);
+    }
+    const maxAge = Number(exp) - now;
+
+    if (this.localMode) {
+      const path = await this.findLocalFile(id, [PRIVATE_DIR]);
+      if (!path) throw new NotFoundException(PHOTO_NOT_FOUND_MESSAGE);
+      return {
+        content: await fs.readFile(path),
+        contentType: CONTENT_TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream',
+        maxAge,
+      };
+    }
+    if (!this.cloudName) throw new NotFoundException(PHOTO_NOT_FOUND_MESSAGE);
+
+    const url = cloudinary.url(id, {
+      type: 'authenticated',
+      resource_type: 'image',
+      secure: true,
+      sign_url: true,
+      raw_transformation: PHOTO_EAGER[variant as PhotoVariant],
+      analytics: false,
+    });
+    let res: Awaited<ReturnType<typeof fetch>>;
+    try {
+      res = await fetch(url, { signal: AbortSignal.timeout(PHOTO_FETCH_TIMEOUT_MS) });
+    } catch (e) {
+      // Solo el motivo: la URL firmada abriría la foto para siempre
+      this.logger.warn(`No se pudo pedir la foto ${id}: ${(e as Error)?.name ?? 'error'}`);
+      throw new BadGatewayException(PHOTO_UNAVAILABLE_MESSAGE);
+    }
+    if (res.status === 404) throw new NotFoundException(PHOTO_NOT_FOUND_MESSAGE);
+    if (!res.ok || !res.body) {
+      this.logger.warn(`No se pudo pedir la foto ${id}: respuesta ${res.status}`);
+      throw new BadGatewayException(PHOTO_UNAVAILABLE_MESSAGE);
+    }
+    return {
+      content: Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]),
+      contentType: res.headers.get('content-type') ?? 'image/jpeg',
+      maxAge,
+    };
   }
 
   private localSignature(publicId: string, exp: string): Buffer {
@@ -267,9 +459,22 @@ export class UploadService implements OnModuleInit {
     };
   }
 
-  /** Archivo local de un id (con cualquier extensión), sin salir nunca de la carpeta de subidas. */
-  private async findLocalFile(publicId: string): Promise<string | null> {
-    const root = resolve(this.uploadsDir);
+  /**
+   * Archivo local de un id (con cualquier extensión), buscado entre los privados y los públicos,
+   * sin salir nunca de la carpeta de subidas.
+   */
+  private async findLocalFile(
+    publicId: string,
+    areas: string[] = [PRIVATE_DIR, ''],
+  ): Promise<string | null> {
+    for (const area of areas) {
+      const file = await this.findInDir(resolve(this.uploadsDir, area), publicId);
+      if (file) return file;
+    }
+    return null;
+  }
+
+  private async findInDir(root: string, publicId: string): Promise<string | null> {
     const dir = resolve(root, dirname(publicId));
     if (dir !== root && !dir.startsWith(root + sep)) {
       throw new Error(`Ruta fuera de la carpeta de subidas: ${publicId}`);
@@ -318,6 +523,7 @@ export class UploadService implements OnModuleInit {
     file: Express.Multer.File,
     folder: string,
     purpose: UploadPurpose,
+    type?: string,
   ): Promise<LocalUploadResult> {
     let ext = (extname(file.originalname) || this.extFromMime(file.mimetype)).toLowerCase();
     // Igual que Cloudinary: los JPEG se guardan como jpg
@@ -327,7 +533,9 @@ export class UploadService implements OnModuleInit {
     }
 
     const safeFolder = folder.replace(/[^a-zA-Z0-9/_-]/g, '_');
-    const targetDir = join(this.uploadsDir, safeFolder);
+    // Como en Cloudinary, `authenticated` es privado: se guarda aparte y no se sirve estático
+    const area = type === 'authenticated' ? `${PRIVATE_DIR}/` : '';
+    const targetDir = join(this.uploadsDir, area, safeFolder);
     await fs.mkdir(targetDir, { recursive: true });
 
     const id = randomUUID();
@@ -335,7 +543,8 @@ export class UploadService implements OnModuleInit {
     await fs.writeFile(join(targetDir, fileName), file.buffer);
 
     const publicId = `${safeFolder}/${id}`;
-    const secureUrl = `${this.publicBaseUrl.replace(/\/+$/, '')}/uploads/${safeFolder}/${fileName}`;
+    const base = this.publicBaseUrl.replace(/\/+$/, '');
+    const secureUrl = `${base}/uploads/${area}${safeFolder}/${fileName}`;
     return { secure_url: secureUrl, public_id: publicId };
   }
 
@@ -370,11 +579,8 @@ export class UploadService implements OnModuleInit {
       await fs.rm(path);
       return 'deleted';
     }
-    // Un comprobante se borra como autenticado y, si no está, como público (anteriores)
-    const types = publicId.includes('/payment-proof/')
-      ? (['authenticated', 'upload'] as const)
-      : (['upload'] as const);
-    for (const type of types) {
+    // Primero como autenticado (comprobantes y fotos privadas) y, si no está, como público
+    for (const type of ['authenticated', 'upload'] as const) {
       // Los PDF de comprobantes también se suben como image (spec upload-guardrails)
       const res = (await cloudinary.uploader.destroy(publicId, {
         resource_type: 'image',

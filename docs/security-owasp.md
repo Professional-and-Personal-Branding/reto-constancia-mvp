@@ -76,8 +76,19 @@ Resumen de los controles implementados, mapeados a principios de OWASP
   `.../participants/:userId/payment-proof` (solo ADMIN), que emiten un enlace que vence a los 5 minutos
   (`private_download_url`) y responden `Cache-Control: no-store`. En modo local `/uploads` no sirve los
   comprobantes y el enlace va firmado con HMAC y una clave por arranque. Límites conocidos: quien copie
-  el enlace puede usarlo esos 5 minutos; las fotos de actividad (incluidas las capturas de frecuencia
-  cardíaca) siguen siendo públicas; no hay registro de quién abrió cada comprobante.
+  el enlace puede usarlo esos 5 minutos; no hay registro de quién abrió cada comprobante.
+- Fotos de actividad (incluidas las capturas de frecuencia cardíaca, datos de salud): el participante
+  elige por foto al subirla y por omisión es privada. Una privada se sube `authenticated` (la firma cubre
+  `type` y `eager`), se guarda sin la firma de entrega y se sirve por `GET /upload/photo` con un enlace
+  firmado con HMAC (clave por arranque) que vence: 10 a 15 minutos la miniatura, 5 la vista. La API pide
+  la derivada con una URL firmada que nunca sale del servidor, porque esas URL no vencen. Los enlaces
+  solo se emiten al dueño o a un admin; la privacidad se lee de la URL guardada y queda fijada al subir.
+  En modo local lo privado va a `uploads/_private`, que la ruta estática no sirve.
+  **Riesgo aceptado por el dueño del producto:** un participante puede marcar como «No privada» una
+  captura con datos de salud; entonces su enlace abre sin sesión y no vence. Mitigaciones: privada por
+  omisión, advertencia al elegir (reforzada en la captura) y, dentro de la plataforma, la ven solo su
+  dueño y los administradores. Otros límites: un enlace privado copiado sirve hasta 15 minutos; no hay
+  registro de quién abrió cada foto; las fotos importadas conservan su URL externa.
 
 ## Checklist de despliegue (revisar antes de producción)
 

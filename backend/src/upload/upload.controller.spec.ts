@@ -2,6 +2,14 @@ import { THROTTLER_LIMIT, THROTTLER_TTL } from '@nestjs/throttler/dist/throttler
 
 import { UploadController } from './upload.controller';
 
+describe('UploadController: límite de la ruta de fotos', () => {
+  it('tiene límite propio de 600 por minuto, para no cortar una cola de validación completa', () => {
+    const handler = UploadController.prototype.photo;
+    expect(Reflect.getMetadata(`${THROTTLER_LIMIT}default`, handler)).toBe(600);
+    expect(Reflect.getMetadata(`${THROTTLER_TTL}default`, handler)).toBe(60_000);
+  });
+});
+
 describe('UploadController: límite de firmas', () => {
   const OLD = process.env.UPLOAD_SIGN_LIMIT;
   afterEach(() => {

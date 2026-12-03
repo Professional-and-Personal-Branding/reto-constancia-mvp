@@ -546,11 +546,12 @@
             'Indica el tipo (Carrera, Bicicleta, Elíptica, Caminadora u Otro), la duración y, si quieres, la distancia y la frecuencia cardíaca promedio.',
             'Escribe los <span class="ui">Minutos con FC</span> que muestra tu captura. No pueden superar la duración.',
             'Adjunta la <span class="ui">Foto del entrenamiento</span> (obligatoria) y la <span class="ui">Captura de frecuencia cardíaca</span>.',
+            'En <span class="ui">Privacidad de la foto</span>, cada archivo viene en <span class="ui">Privada (recomendado)</span>: solo tú y los administradores la ven, con enlaces que vencen en minutos. Si eliges <span class="ui">No privada</span>, cualquiera que tenga el enlace podrá abrirla, sin iniciar sesión y sin vencimiento; piénsalo dos veces con la captura de frecuencia cardíaca, que puede mostrar datos de salud. Dentro de la plataforma, en los dos casos la ven solo tú y los administradores. La elección no se recuerda para la próxima actividad.',
             'Pulsa <span class="ui">Registrar actividad</span>.'
           ],
           expect: 'La actividad queda Pendiente con la fecha exacta que elegiste.',
           note: 'Mientras no cumplas la regla de frecuencia cardíaca, el botón queda bloqueado y un aviso dice qué falta. Las fotos van en JPG, PNG, WEBP o HEIC, de hasta 10 MB, y se suben a tu carpeta del reto: no se aceptan imágenes de otros sitios ni de otros participantes. El servidor además exige reto activo, inscripción, fecha dentro del período, día válido y una sola actividad por día en cada reto.',
-          refs: ['TC-ACT-01', 'TC-ACT-02', 'TC-ACT-03', 'TC-ACT-04', 'TC-ACT-05', 'TC-ACT-06', 'TC-ACT-07', 'TC-ACT-13', 'TC-ACT-14', 'TC-ACT-18', 'TC-ACT-22', 'TC-UP-01', 'TC-UP-04', 'TC-UP-05']
+          refs: ['TC-ACT-01', 'TC-ACT-02', 'TC-ACT-03', 'TC-ACT-04', 'TC-ACT-05', 'TC-ACT-06', 'TC-ACT-07', 'TC-ACT-13', 'TC-ACT-14', 'TC-ACT-18', 'TC-ACT-22', 'TC-UP-01', 'TC-UP-04', 'TC-UP-05', 'TC-ACT-34', 'TC-UP-12', 'TC-UP-13']
         },
         {
           id: '4.4', role: 'participante', title: 'Seguir el estado de tus actividades', route: '/dashboard',
@@ -582,8 +583,8 @@
             'Pulsa <span class="ui">Reenviar</span>.'
           ],
           expect: 'Vuelves a Mi reto con el aviso <span class="ui">Actividad reenviada. Queda pendiente de validación.</span>; la fila queda Pendiente y guarda <span class="ui">Rechazos anteriores (n)</span> con los motivos. El administrador la ve con la marca <span class="ui">Reenviada</span> (o <span class="ui">Reenviada ×n</span>) y los motivos anteriores.',
-          note: 'Solo se reenvían las propias, rechazadas y de un reto activo; si el enlace quedó viejo, el formulario dice <span class="ui">Esta actividad ya no se puede reenviar.</span> y ofrece volver. Se aplican las reglas vigentes del reto (por ejemplo, los minutos de FC) y las fotos nuevas deben ser tuyas. No hay límite de reenvíos, pero el administrador ve cuántas veces lo hiciste. Mientras está pendiente cuenta como cualquier pendiente: solo suma al ranking cuando el administrador la valida. Retirarla (paso 4.5) borra también el historial de rechazos.',
-          refs: ['TC-ACT-29', 'TC-ACT-30', 'TC-UI-15']
+          note: 'Solo se reenvían las propias, rechazadas y de un reto activo; si el enlace quedó viejo, el formulario dice <span class="ui">Esta actividad ya no se puede reenviar.</span> y ofrece volver. Se aplican las reglas vigentes del reto (por ejemplo, los minutos de FC) y las fotos nuevas deben ser tuyas. Cada foto guardada muestra si es <span class="ui">Privada</span> o <span class="ui">No privada</span> y eso no se cambia: para cambiarlo, quítala y vuelve a subirla. No hay límite de reenvíos, pero el administrador ve cuántas veces lo hiciste. Mientras está pendiente cuenta como cualquier pendiente: solo suma al ranking cuando el administrador la valida. Retirarla (paso 4.5) borra también el historial de rechazos.',
+          refs: ['TC-ACT-29', 'TC-ACT-30', 'TC-ACT-35', 'TC-UI-15']
         }
       ]
     },
@@ -594,9 +595,9 @@
         {
           id: '5.1', role: 'admin', title: 'Revisar las pendientes', route: '/dashboard/admin/validations',
           why: 'Cada tarjeta trae todo lo necesario para decidir.',
-          actions: ['Mira las fotos, la fecha, el tipo, la duración, la distancia, la frecuencia promedio, si hay captura y los minutos de FC registrados.', 'Fíjate en el chip <span class="ui">Cumple FC</span> o <span class="ui">No cumple FC</span>.'],
+          actions: ['Mira las fotos, la fecha, el tipo, la duración, la distancia, la frecuencia promedio, si hay captura y los minutos de FC registrados.', 'Pulsa <span class="ui">Ver foto</span> en una miniatura para abrirla más grande en una pestaña nueva. La marca <span class="ui">No privada</span> indica que esa foto tiene un enlace que no vence.', 'Fíjate en el chip <span class="ui">Cumple FC</span> o <span class="ui">No cumple FC</span>.'],
           expect: 'Ves todas las actividades pendientes de todos los retos.',
-          refs: ['TC-ACT-11']
+          refs: ['TC-ACT-11', 'TC-ACT-32', 'TC-ACT-33']
         },
         {
           id: '5.2', role: 'admin', title: 'Validar una actividad', route: '/dashboard/admin/validations',
@@ -677,7 +678,7 @@
         {
           id: '7.1', role: 'admin', title: 'Descargar la plantilla', route: '/dashboard/admin/import',
           why: 'La importación espera columnas con nombres fijos.',
-          actions: ['Pulsa <span class="ui">Descargar XLSX</span> o <span class="ui">Descargar CSV</span>.', 'Completa una fila por actividad: email, nombre, mes y año del reto, fecha, tipo, duración y, opcionalmente, distancia, FC promedio, minutos con FC, si hay captura, estado, notas y URL de foto.'],
+          actions: ['Pulsa <span class="ui">Descargar XLSX</span> o <span class="ui">Descargar CSV</span>.', 'Completa una fila por actividad: email, nombre, mes y año del reto, fecha, tipo, duración y, opcionalmente, distancia, FC promedio, minutos con FC, si hay captura, estado, notas y URL de foto.', 'Las fotos importadas conservan la URL que pongas: la plataforma no las hace privadas.'],
           expect: 'La plantilla trae dos filas de ejemplo.',
           refs: ['TC-IMP-01']
         },

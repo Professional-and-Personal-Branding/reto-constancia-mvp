@@ -1,7 +1,7 @@
 import {
   ALLOWED_FORMATS,
-  canonicalProofUrl,
-  classifyProofUrl,
+  canonicalDeliveryUrl,
+  classifyAssetUrl,
   folderFor,
   isOwnedAsset,
   isPrivateUploadPath,
@@ -104,20 +104,38 @@ describe('isOwnedAsset en modo Cloudinary', () => {
     expect(isOwnedAsset({ url, publicId: id('payment-proof') }, proofCtx)).toBe(false);
   });
 
-  it('una foto de actividad no cambia de regla: la URL autenticada no vale', () => {
-    expect(isOwnedAsset({ url: signedUrl(id(), 'jpg'), publicId: id() }, cloud)).toBe(false);
-    expect(isOwnedAsset({ url: cloudUrl(id()), publicId: id() }, cloud)).toBe(true);
+  it('una foto de actividad admite la entrega pública y la autenticada de la carpeta propia', () => {
+    for (const url of [cloudUrl(id()), signedUrl(id(), 'jpg'), signedUrl(id(), 'heic', '')]) {
+      expect(isOwnedAsset({ url, publicId: id() }, cloud)).toBe(true);
+    }
+  });
+
+  it.each([
+    ['otro tipo de entrega', cloudUrl(id()).replace('/upload/', '/private/')],
+    ['la autenticada sin firma de entrega', canonical(id()).replace('.pdf', '.jpg')],
+    ['una firma de entrega en la ruta pública', cloudUrl(id()).replace('/upload/', '/upload/s--AbC_1-x--/')],
+    ['una firma de entrega vacía', signedUrl(id(), 'jpg').replace('s--AbC_1-x--', 's----')],
+    ['una transformación en la ruta', cloudUrl(id()).replace('/upload/', '/upload/w_10/')],
+    ['la autenticada de otra carpeta', signedUrl(id('activity', BETO), 'jpg')],
+    ['la autenticada con otra cuenta', signedUrl(id(), 'jpg').replace('/demo/', '/otra/')],
+    ['un PDF autenticado', signedUrl(id(), 'pdf')],
+    ['una query en la autenticada', `${signedUrl(id(), 'jpg')}?x=1`],
+  ])('una foto de actividad rechaza %s', (_name, url) => {
+    expect(isOwnedAsset({ url, publicId: id() }, cloud)).toBe(false);
   });
 });
 
-describe('comprobantes: URL guardada y clasificación', () => {
+describe('URL guardada y clasificación', () => {
   const storage = { cloudName: 'demo', local: false, publicBaseUrl: 'http://localhost:3000' };
   const localStorage = { local: true, publicBaseUrl: 'http://localhost:3000' };
 
   it('la URL guardada pierde la firma de entrega', () => {
     const proof = id('payment-proof');
-    expect(canonicalProofUrl(signedUrl(proof, 'pdf'))).toBe(canonical(proof));
-    expect(canonicalProofUrl(signedUrl(proof, 'pdf', ''))).toBe(canonical(proof, ''));
+    expect(canonicalDeliveryUrl(signedUrl(proof, 'pdf'))).toBe(canonical(proof));
+    expect(canonicalDeliveryUrl(signedUrl(proof, 'pdf', ''))).toBe(canonical(proof, ''));
+    expect(canonicalDeliveryUrl(signedUrl(id(), 'jpg'))).toBe(
+      `https://res.cloudinary.com/demo/image/authenticated/v17/${id()}.jpg`,
+    );
   });
 
   it('las demás URL se guardan tal cual', () => {
@@ -127,22 +145,63 @@ describe('comprobantes: URL guardada y clasificación', () => {
       'https://placehold.co/600x400.png?text=pago',
       'no es una URL',
     ]) {
-      expect(canonicalProofUrl(url)).toBe(url);
+      expect(canonicalDeliveryUrl(url)).toBe(url);
     }
   });
 
-  it('clasifica autenticado, público anterior, local y externo, con su formato', () => {
-    expect(classifyProofUrl(canonical(id('payment-proof')), storage)).toEqual({ kind: 'authenticated', format: 'pdf' });
-    expect(classifyProofUrl(cloudUrl(id('payment-proof'), 'JPG'), storage)).toEqual({ kind: 'public-legacy', format: 'jpg' });
-    expect(classifyProofUrl(`http://localhost:3000/uploads/${id('payment-proof')}.png`, localStorage)).toEqual({ kind: 'local', format: 'png' });
+  it('clasifica privado y público, en Cloudinary y en local, con su formato', () => {
+    expect(classifyAssetUrl(canonical(id('payment-proof')), storage)).toEqual({
+      visibility: 'private',
+      store: 'cloudinary',
+      format: 'pdf',
+    });
+    expect(classifyAssetUrl(cloudUrl(id(), 'JPG'), storage)).toEqual({
+      visibility: 'public',
+      store: 'cloudinary',
+      format: 'jpg',
+    });
+    expect(classifyAssetUrl(`http://localhost:3000/uploads/${id()}.png`, localStorage)).toEqual({
+      visibility: 'public',
+      store: 'local',
+      format: 'png',
+    });
+    expect(classifyAssetUrl(`http://localhost:3000/uploads/_private/${id()}.png`, localStorage)).toEqual({
+      visibility: 'private',
+      store: 'local',
+      format: 'png',
+    });
   });
 
   it('una URL del seed es externa, y sin Cloudinary nada se firma como autenticado', () => {
-    expect(classifyProofUrl('https://placehold.co/600x400.png?text=pago', storage).kind).toBe('external');
-    expect(classifyProofUrl('https://x/proof.png', localStorage).kind).toBe('external');
-    expect(classifyProofUrl(canonical(id('payment-proof')), localStorage).kind).toBe('external');
-    expect(classifyProofUrl('https://res.cloudinary.com/otra/image/upload/p.pdf', storage).kind).toBe('external');
-    expect(classifyProofUrl('basura', storage)).toEqual({ kind: 'external', format: '' });
+    for (const [url, where] of [
+      ['https://placehold.co/600x400.png?text=pago', storage],
+      ['https://x/proof.png', localStorage],
+      [canonical(id('payment-proof')), localStorage],
+      ['https://res.cloudinary.com/otra/image/upload/p.pdf', storage],
+    ] as const) {
+      expect(classifyAssetUrl(url, where).visibility).toBe('external');
+    }
+    expect(classifyAssetUrl('basura', storage)).toEqual({ visibility: 'external', store: null, format: '' });
+  });
+
+  it('nada privado se sirve de forma estática, ni escrito de otra forma', () => {
+    for (const path of [
+      `/_private/${BASE}/${CH}/${ANA}/activity/a.png`,
+      `//_private/${BASE}/a.png`,
+      `/./_private/${BASE}/a.png`,
+      `/_PRIVATE/${BASE}/a.png`,
+      `/%5Fprivate/${BASE}/a.png`,
+      `/_private./${BASE}/a.png`,
+      `/_private%5C${BASE}/a.png`,
+    ]) {
+      expect(isPrivateUploadPath(path)).toBe(true);
+    }
+  });
+
+  it('una carpeta base que empiece por _private se rechaza', () => {
+    for (const base of ['_private', '_private/reto', '_Private-reto']) {
+      expect(() => normalizeBase(base)).toThrow(/CLOUDINARY_FOLDER/);
+    }
   });
 
   it('las rutas de comprobantes no se sirven de forma estática, ni escritas de otra forma', () => {
@@ -162,6 +221,16 @@ describe('comprobantes: URL guardada y clasificación', () => {
 });
 
 describe('isOwnedAsset en modo local', () => {
+  it('acepta la ruta pública y la privada del simulador, y ninguna otra carpeta', () => {
+    const at = (path: string) => `http://localhost:3000/uploads/${path}.png`;
+    for (const url of [at(id()), at(`_private/${id()}`)]) {
+      expect(isOwnedAsset({ url, publicId: id() }, local)).toBe(true);
+    }
+    for (const url of [at(`otra/${id()}`), at(`_private/_private/${id()}`)]) {
+      expect(isOwnedAsset({ url, publicId: id() }, local)).toBe(false);
+    }
+  });
+
   it('acepta la URL local del archivo propio', () => {
     expect(isOwnedAsset({ url: `http://localhost:3000/uploads/${id()}.png`, publicId: id() }, local)).toBe(true);
   });
