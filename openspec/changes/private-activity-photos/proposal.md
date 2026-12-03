@@ -11,105 +11,91 @@ data. Today anyone who gets hold of one of their links can open it, forever, wit
   responses of create, validate, reject and resubmit). The admin validation queue puts it in
   `<img src>` and `<a href>`; the resubmission form uses it as a preview.
 - In local mode `main.ts` serves `/uploads` statically without authentication.
-- The type of a photo is the participant's claim, not a property of the file: the resubmission
-  flow can re-tag a capture stored as `ACTIVITY` into `HEART_RATE` (spec `activity-resubmission`),
-  and a participant can put a heart-rate screenshot in the activity slot. A privacy rule keyed on
-  the type would leave health data public by mistake.
+- The participant has no say: a capture they consider sensitive gets the same permanent link as a
+  landscape photo.
 
 `private-payment-proofs` (PR #127, open) made payment proofs private and listed activity photos as
-its follow-up (its design, P1, recommends "heart-rate and metrics captures first, before opening the
-platform to real participants"). Production has no real data yet, so this is the cheapest moment:
-before the first real participant uploads a capture.
+its follow-up. Production has no real data yet, so this is the cheapest moment: before the first
+real participant uploads a capture.
 
 ## What Changes
 
-- **Every photo a participant uploads is stored with the `authenticated` delivery type**, whatever
-  its `PhotoType` (recommendation of P1 in the design: it covers `HEART_RATE` and `METRICS` without
-  depending on the participant's tagging). The `activity` signature also covers
-  `type=authenticated` and an `eager` list with two derived images (a thumbnail and a view-size
-  JPEG), and the web forwards both exactly as signed.
-- **The ownership check for photos requires the authenticated delivery URL** of the participant's
-  own `activity` folder, and the server stores it **without** its `s--…--` delivery signature, as
-  #127 does for proofs. Nothing stored opens a photo.
-- **Activity responses carry a short-lived `thumbUrl` per photo.** The `url` and `cloudinaryId`
-  keys stay (the resubmission form sends them back to keep a photo), but for an authenticated
-  photo `url` no longer opens anything.
-- **A new API route serves photo files through short-lived signed links**
-  (`GET /api/upload/photo?id&variant&exp&sig`): it checks an HMAC minted by the API for a caller
-  that was allowed to see the activity, fetches the eager derivative from Cloudinary with a
-  server-side signed delivery URL and streams it. Legacy public photos and imported external URLs
-  are returned as stored.
-- **New authorized endpoint to open a photo at view size**:
-  `GET /api/activities/:id/photos/:photoId/link` (owner or admin) answers `{ url, expiresAt }`
-  with `Cache-Control: no-store`; the admin queue opens it in a new tab without `window.opener`,
-  reusing the helper of #127.
-- **Deletion** targets `authenticated` first and falls back to `upload` for every managed file (not
-  only proofs), so withdrawing or resubmitting keeps releasing files. The orphan report already
-  lists both delivery types after #127.
-- **Local mode becomes equivalent:** the static `/uploads` route is removed altogether (after #127
-  it only served activity photos); the signed photo route serves the local file.
-- **Web:** the validation queue and the resubmission previews use `thumbUrl`; "Ver foto" calls the
-  link endpoint on click.
-- **Docs:** runbook (checks V10 to V15 on the real account, pre-deploy count of public photos,
-  rollback note, cost note), QA catalog, guide, `docs/security-owasp.md`, `docs/architecture.md`,
-  CHANGELOG.
+- **The participant chooses, for each photo, whether it is private when uploading it** (owner
+  decision P1). The choice is **private by default** and applies to every `PhotoType`, captures
+  included. The web shows a selector next to each photo with a clear Spanish warning for "No
+  privada", stronger on the heart-rate capture.
+  - **Private:** stored with the `authenticated` delivery type plus two eager derivatives (a
+    thumbnail and a view-size JPEG). No stored or returned value opens it; it opens only through
+    links minted by the API that expire (10 minutes for thumbnails, 5 for the view).
+  - **Not private:** stored with public delivery, as today: its Cloudinary link is permanent and
+    opens without login. Only the link changes: inside the app it is still shown only to its owner
+    and the admins, never to another participant.
+- **The delivery type is fixed at upload.** Changing it later means uploading the photo again; no
+  asset is renamed. In a resubmission, kept photos keep their privacy.
+- **Signature:** `POST /api/upload/sign` accepts an optional `visibility` (`private` by default;
+  `public` only for `activity`). A private signature also covers `type=authenticated` and the
+  `eager` list; the web forwards them exactly as signed.
+- **Ownership check:** an `activity` photo is accepted in either delivery shape of the
+  participant's own folder, nothing else. A private one is stored without its `s--…--` delivery
+  signature. **No new column:** privacy is read from the stored URL.
+- **Responses:** each photo gains `isPrivate` and `thumbUrl` (an expiring API link for private
+  photos, the public thumbnail URL for the rest).
+- **New API route** `GET /api/upload/photo?id&variant&exp&sig` streams private photos (eager
+  derivative fetched by the server with a signed delivery URL that never leaves it), and **new
+  endpoint** `GET /api/activities/:id/photos/:photoId/link` (owner or admin) returns the view-size
+  link on click.
+- **Deletion** tries `authenticated` and then `upload` for every managed file; the orphan report
+  covers private local files too.
+- **Local mode is equivalent:** private files are saved apart and never served statically; public
+  activity photos keep the static route.
+- **Docs:** runbook (checks V10 to V16, pre-deploy count, rollback, cost), QA catalog, guide,
+  `docs/security-owasp.md`, `docs/architecture.md`, CHANGELOG.
 
 > **Flags for the owner:**
 > - **Depends on PR #127 (`private-payment-proofs`)**: it reuses its delivery classifier, its
 >   per-process HMAC key, its `openPaymentProof` helper and its deletion and orphan-report changes,
->   and the spec deltas below are written on top of #127's. #127 must be merged first; if #127 is
->   rejected or changed, this proposal is revised before implementation.
+>   and the spec deltas below are written on top of #127's. #127 must be merged first.
 > - No schema change and **no migration**; `@@unique([month, year])` is untouched; **no new
->   dependency**; **no new environment variable** (lifetimes, eager transformations and the photo
->   route's rate limit are constants).
-> - **API contract change:** every photo object gains `thumbUrl`, and `url` stops being a working
->   link for new photos. API and web ship together (automatic with the single service).
-> - **Cloudinary usage changes:** two eager transformations per uploaded photo; queue thumbnails
->   become ~30 KB derived images instead of the multi-MB originals, so bandwidth drops (estimate in
->   the design).
+>   dependency**; **no new environment variable**.
+> - **API contract change:** `POST /upload/sign` accepts `visibility`; every photo object gains
+>   `isPrivate` and `thumbUrl`. API and web ship together (single service).
+> - **Accepted risk (owner):** a participant may mark a health capture as not private; it is then
+>   reachable by anyone with its link, forever.
 
 ## Non-goals
 
+- Changing the privacy of an already uploaded photo (renaming assets between delivery types).
 - Cloudinary token-based or cookie-based access (Advanced plan or higher).
 - Handing out Cloudinary signed delivery URLs (`/s--…--/`) to browsers: they never expire.
-- Access to the original file at full resolution from the web (the view derivative is up to
-  2000 px; the admin can use the Media Library if ever needed).
-- Admin-imported photos (`import/...` ids with external URLs given by the admin in the CSV): they
-  stay as given.
-- Re-typing existing files automatically. Production has none; the runbook covers the unlikely
-  case by hand.
-- Reducing the size of stored originals (incoming transformations) or the storage they use.
-- Unifying #127's local proof route with the new photo route.
+- Access to a private original at full resolution from the web (the view derivative is up to
+  2000 px).
+- Admin-imported photos (external URLs given by the admin in the CSV): unchanged (owner decision P4).
+- Re-typing existing files automatically. Production has none.
+- Reducing the size of stored originals.
 - An access log of who opened which photo.
 
 ## Capabilities
 
 ### New Capabilities
-- `activity-photo-access`: photos are shown and opened only through short-lived links minted for
-  the owner or an admin; thumbnails and view-size images come from derived files.
+- `activity-photo-access`: the participant chooses each photo's privacy at upload; private photos
+  are shown and opened only through expiring links minted for the owner or an admin.
 
 ### Modified Capabilities
-- `upload-guardrails`: the `activity` signature covers the delivery type and the eager list, and
-  the web forwards them; photos must be authenticated uploads, stored without delivery signature;
-  the local simulator serves no file statically; deletion tries `authenticated` first for every
-  managed file.
-- `challenge-lifecycle`: the activity detail keeps its access rule but its photo objects carry
-  `thumbUrl` and an inert `url`.
+- `upload-guardrails`: the `activity` signature carries the chosen delivery type (and the eager
+  list for private photos); the ownership check accepts both delivery shapes of the own folder;
+  the local simulator never serves private files statically; deletion tries `authenticated` first
+  for every managed file.
+- `challenge-lifecycle`: the activity detail keeps its access rule; its photo objects carry
+  `isPrivate` and `thumbUrl`.
 
 ## Impact
 
-- Backend:
-  - `upload/upload-policy.ts` (authenticated URL shape for `activity`, eager constants);
-  - `upload/upload.service.ts` (`signUpload`, `deleteAsset`, photo link minting and proxy fetch);
-  - `upload/upload.controller.ts` (`GET /upload/photo`, own rate limit);
-  - `main.ts` (no static `/uploads`);
-  - `activities/activities.service.ts` (canonical stored URL, `thumbUrl` projection on every
-    response with photos, link endpoint), `activities/activities.controller.ts` (one GET route).
-- Web: `lib/cloudinary.ts` (forward `eager`), `lib/types.ts`, `lib/resubmission.ts`,
-  `app/dashboard/admin/validations/page.tsx`, `app/dashboard/upload/page.tsx`, the helper of #127
-  generalized to any private link.
-- Script: none beyond #127 (`scripts/cloudinary-orphans.mjs` already lists both types).
-- Tests: unit (policy, service, projection), API e2e in local mode, one Playwright journey, the
-  fixtures that read photo URLs, QA catalog.
+- Backend: `upload/upload-policy.ts`, `upload/upload.service.ts`, `upload/upload.controller.ts`,
+  `upload/dto` (sign body), `main.ts` (static route and private-path middleware),
+  `activities/activities.service.ts`, `activities/activities.controller.ts`.
+- Web: `lib/cloudinary.ts`, `lib/types.ts`, `lib/resubmission.ts`, the helper of #127 generalized,
+  `app/dashboard/upload/page.tsx` (selector), `app/dashboard/admin/validations/page.tsx`.
+- Script: `scripts/cloudinary-orphans.mjs` (local private directory).
+- Tests: unit, API e2e in local mode, one Playwright journey, fixtures, QA catalog.
 - Docs: runbook §1.6, §4 and §5.3; `docs/security-owasp.md`; `docs/architecture.md`; guide;
   CHANGELOG `[Sin publicar]`.
