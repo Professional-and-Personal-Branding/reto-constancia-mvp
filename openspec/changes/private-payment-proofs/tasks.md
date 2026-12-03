@@ -34,6 +34,6 @@
 - [x] 5.1 Runbook: V6 to V9 in §1.6; the D9 count (and the by-hand rename only if it is not 0) before the first deployment of this version; rollback note in §4 (D3 trade-off); §5.3 mentions both delivery types
 - [x] 5.2 `docs/security-owasp.md` (proof access), `docs/architecture.md` (endpoint table), guide steps 3.3 and 4.3 (the link opens a temporary copy), CHANGELOG `[Sin publicar]` (contract change, no migration, no variables)
 - [x] 5.3 QA catalog: TC-UP-10, TC-UP-11, TC-FIN-10, TC-FIN-11 and TC-SEC-17 as designed, with the test names of 1.x to 4.x
-- [ ] 5.4 Reset the DB; `node scripts/run-tests.mjs` (13/13); reset the DB; `node scripts/validate-test-cases.mjs` ("Pruebas sin caso: 0"); `openspec validate --all --strict`; record in `docs/testing.md`
+- [x] 5.4 Reset the DB; `node scripts/run-tests.mjs` (13/13); reset the DB; `node scripts/validate-test-cases.mjs` ("Pruebas sin caso: 0"); `openspec validate --all --strict`; record in `docs/testing.md`
 - [ ] 5.5 PR to `develop` with the 3 CI jobs green; the owner merges; archive the change in the next release
 - [ ] 5.6 On the real account, before the first real proof: V6 to V9 and the D9 count (owner, with the runbook)

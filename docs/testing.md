@@ -1,7 +1,7 @@
 # Pruebas automatizadas — Reto de Constancia
 
 Qué cubre la batería, cómo correrla y qué hacer cuando algo falla. Los casos de prueba están
-catalogados y validados en [`qa/test-cases.md`](./qa/test-cases.md) (173 casos, cada uno con las
+catalogados y validados en [`qa/test-cases.md`](./qa/test-cases.md) (178 casos, cada uno con las
 pruebas que lo validan); la preparación del entorno y los recorridos manuales, en
 [`test-cases.md`](./test-cases.md).
 
@@ -135,8 +135,8 @@ La validación de OpenSpec (`openspec validate --all --strict`) se corre con la 
 | Reglas de negocio del backend | Cubiertas por unitarias y e2e |
 | Contratos HTTP y RBAC | Cubiertos por e2e |
 | Recorrido funcional completo | Cubierto por `parallel-session-test.mjs` |
-| Interfaz web | Cubierta por Playwright (`e2e/`): 86 recorridos (incluidos el modo claro/oscuro, los retos cerrados, el encabezado en escritorio y móvil, editar retos, retirar actividades, pagos parciales, el presupuesto automático y la privacidad de emails y pagos el código de soporte en los errores , los formatos de subida, el cierre asistido y la cola de comprobantes con el estado de pago propio, y la tarjeta de hoy con los avisos de fecha de la subida) y 26 pruebas de la suite de capturas, sobre navegador real |
-| Trazabilidad | Los 173 casos de `docs/qa/` están enlazados a 971 pruebas; ninguna prueba queda sin caso |
+| Interfaz web | Cubierta por Playwright (`e2e/`): 89 recorridos (incluidos el modo claro/oscuro, los retos cerrados, el encabezado en escritorio y móvil, editar retos, retirar actividades, pagos parciales, el presupuesto automático y la privacidad de emails y pagos el código de soporte en los errores , los formatos de subida, el cierre asistido y la cola de comprobantes con el estado de pago propio, y la tarjeta de hoy con los avisos de fecha de la subida, y los comprobantes con enlace temporal) y 27 pruebas de la suite de capturas, sobre navegador real |
+| Trazabilidad | Los 178 casos de `docs/qa/` están enlazados a 1018 pruebas; ninguna prueba queda sin caso |
 | Componentes del frontend aislados | **Sin pruebas unitarias**: la UI se verifica de punta a punta, no por componente |
 | Subida de archivos | Cubierta de punta a punta contra el simulador local; **la subida real a Cloudinary** requiere credenciales y se verifica manualmente |
 | Lectura real de Google Sheets | **Sin cobertura automatizada**: e2e usa un cliente falso; el camino real requiere una cuenta de servicio |
@@ -149,6 +149,26 @@ Testing Library, y el corredor ya tiene dónde enchufarlas.
 
 Cada release se valida corriendo la batería completa en local antes de desplegar. Se anota
 aquí la versión, la fecha, el entorno y el resultado por suite.
+
+### 2026-12-03 · rama `feature/private-payment-proofs` (comprobantes privados)
+
+Entorno: Windows 11, Node 22.23.1, Postgres 16 en Docker (puerto 5433). Base reiniciada con
+`npx prisma migrate reset --force` antes de la batería y antes del validador. Sin migraciones ni variables nuevas.
+
+**Batería** (`node scripts/run-tests.mjs`): **14 de 14 pasos en verde**. Una primera corrida dio 13 de 14: el
+recorrido "un reto gratuito dice que no tiene cuota y no ofrece subir comprobante" contaba cualquier botón con
+"comprobante", y "Ver comprobante cargado" pasó de enlace a botón; se acotó el localizador a los botones de subida y se
+repitió entera. `rtk proxy npx tsc --noEmit -p .` en `backend/` sin errores y `npm audit --omit=dev` en `backend/`,
+`frontend/` y `e2e/` con 0 avisos.
+
+**Catálogo** (`node scripts/validate-test-cases.mjs`): **178 de 178 casos aprobados** (175 automatizados, 3
+manuales) con 1018 pruebas y 0 fallidas: unitarias del backend 472, unitarias de la web 97, e2e de API 229,
+recorridos de UI 89, capturas de la guía 27, sesiones paralelas 70 y scripts de la raíz 34; "Pruebas sin caso: 0".
+Casos nuevos: TC-UP-10, TC-UP-11, TC-FIN-10, TC-FIN-11 y TC-SEC-17. `openspec validate --all --strict` (CLI 1.14.0):
+22 de 22.
+
+**Pendiente en la cuenta real** (no automatizable, antes del primer comprobante real): verificaciones V6 a V9 y el
+conteo previo de comprobantes anteriores, según [`runbook-despliegue.md`](./runbook-despliegue.md).
 
 ### 2026-12-02 · rama `feature/node22-base-image` (imágenes sobre Node 22 fijado por digest)
 
