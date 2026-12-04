@@ -151,6 +151,27 @@ Testing Library, y el corredor ya tiene dónde enchufarlas.
 Cada release se valida corriendo la batería completa en local antes de desplegar. Se anota
 aquí la versión, la fecha, el entorno y el resultado por suite.
 
+### 2026-12-04 · v1.16.1 (rama `release/1.16.1`, desde `develop` con #130 y #131)
+
+Sale para publicar la imagen: `publish-image.yml` falló con el tag `v1.16.0` por CVE-2026-137199 (npm de la imagen
+base), que `.trivyignore` exceptúa hasta el 2027-01-15. Sin migraciones ni cambios en el código de la aplicación.
+Entorno: Windows 11, Node 22.23.1, Postgres 16 en Docker (puerto 5433). Base reiniciada con
+`npx prisma migrate reset --force` antes de la batería y antes del validador. `npm ci` en `backend/`, `frontend/` y
+`e2e/`; `npm audit --omit=dev`: 0 avisos en los tres. Escaneo de secretos sin hallazgos.
+
+**Batería** (`node scripts/run-tests.mjs`): **14 de 14 pasos en verde**. Una primera corrida dio 13 de 14: falló
+el recorrido «un access token vencido se renueva solo con el refresh token» (92 de 93). En la traza, el pedido a
+`/auth/refresh` quedó sin respuesta, disparado antes de la recarga de la página; se repitió la batería entera con la
+base reiniciada, sin cambiar código. La prueba puede volver a fallar por esa carrera.
+
+**Catálogo** (`node scripts/validate-test-cases.mjs`, commit `bf1205e`): **186 de 186 casos aprobados** (183
+automatizados, 3 manuales) con 1067 pruebas y 0 fallidas; "Pruebas sin caso: 0". `openspec validate --all --strict`
+(CLI 1.14.0): 20 de 20. No se archiva ningún cambio: siguen activos `single-service-deploy` y
+`edit-pending-activity`.
+
+**Pendiente:** comprobar tras el tag que `publish-image.yml` publica la imagen (no se puede probar antes), y las
+verificaciones en la cuenta real ya anotadas para la 1.16.0.
+
 ### 2026-12-03 · v1.16.0 con comprobantes y fotos privadas (#127 y #128)
 
 La 1.16.0 verificada el 2026-12-02 no llegó a etiquetarse; se le suman estos dos cambios antes de publicarla.
