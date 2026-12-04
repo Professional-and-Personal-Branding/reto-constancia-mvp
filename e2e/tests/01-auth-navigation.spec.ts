@@ -69,17 +69,22 @@ test.describe('Sesión de administración', () => {
   test('un access token vencido se renueva solo con el refresh token', async ({ page }) => {
     await page.goto('/dashboard');
     await expect(page.getByRole('button', { name: 'Salir' })).toBeVisible();
-    // Se escucha antes de invalidar: una consulta en segundo plano puede disparar la renovación
-    // apenas cambia el token, antes incluso de recargar.
-    const refreshed = page.waitForResponse((r) => r.url().includes('/api/auth/refresh') && r.ok());
     // Una firma alterada hace que la API rechace el token igual que si hubiera vencido
     const broken = await page.evaluate(() => {
       const tokens = JSON.parse(window.localStorage.getItem('reto.tokens') ?? '{}');
-      tokens.accessToken = tokens.accessToken.slice(0, -6) + 'vencid';
-      window.localStorage.setItem('reto.tokens', JSON.stringify(tokens));
-      return tokens.accessToken as string;
+      return (tokens.accessToken.slice(0, -6) + 'vencid') as string;
     });
+    // El token se altera recién en el documento nuevo, antes de que corra la app. Si se alterara
+    // en la página abierta, una consulta en segundo plano podría renovar durante la recarga: la
+    // sesión queda renovada, pero Playwright no informa esa respuesta y la espera no termina.
+    await page.addInitScript((accessToken) => {
+      if (window.sessionStorage.getItem('e2e.vencido')) return;
+      window.sessionStorage.setItem('e2e.vencido', '1');
+      const tokens = JSON.parse(window.localStorage.getItem('reto.tokens') ?? '{}');
+      window.localStorage.setItem('reto.tokens', JSON.stringify({ ...tokens, accessToken }));
+    }, broken);
 
+    const refreshed = page.waitForResponse((r) => r.url().includes('/api/auth/refresh') && r.ok());
     await page.reload();
     await refreshed;
     await expect(page.getByRole('button', { name: 'Salir' })).toBeVisible();
