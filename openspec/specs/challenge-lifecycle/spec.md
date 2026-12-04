@@ -238,13 +238,16 @@ stored by the automatic draw.
 
 ### Requirement: Challenge reads are projected by role
 `GET /challenges/active/list`, `GET /challenges/active` and `GET /challenges/:id` SHALL include
-`me`: the caller's own enrolment with exactly `paid`, `paidAt`, `amountPaid`, `paymentProofUrl`,
+`me`: the caller's own enrolment with exactly `paid`, `paidAt`, `amountPaid`, `hasPaymentProof`,
 `paymentProofUploadedAt`, `joinedAt` and the derived `paymentStatus` (`pending`, `in_review`,
 `partial` or `paid`, as defined in `challenge-finance`), or `null` when the caller is not enrolled.
-`me` MUST NOT include `paymentProofCloudinaryId`. For a PARTICIPANT the response SHALL NOT include
-the `participants` key. For an ADMIN the response SHALL keep the full `participants` rows with
-`user.email` and payment data, plus `me`. Each element of `active/list` SHALL keep
-`isParticipant` for both roles.
+`hasPaymentProof` SHALL be true when the enrolment has a stored payment proof. `me` MUST NOT include
+`paymentProofUrl` or `paymentProofCloudinaryId`. For a PARTICIPANT the response SHALL NOT include
+the `participants` key. For an ADMIN the response SHALL keep the `participants` rows with
+`user.email` and payment data, plus `me`; each row SHALL carry `hasPaymentProof` and MUST NOT carry
+`paymentProofUrl` or `paymentProofCloudinaryId`. The admin list `GET /challenges/:id/participants`
+SHALL use the same row projection. Each element of `active/list` SHALL keep `isParticipant` for
+both roles.
 
 #### Scenario: Participant lists the active challenges
 - **GIVEN** a participant enrolled in an active challenge
@@ -252,6 +255,12 @@ the `participants` key. For an ADMIN the response SHALL keep the full `participa
 - **THEN** no element has a `participants` key
 - **AND** every element has `isParticipant`
 - **AND** `me` of the challenge they are enrolled in has exactly the six own-payment keys plus `paymentStatus`, with their own values
+
+#### Scenario: Own proof is reported without its location
+- **GIVEN** a participant who uploaded a payment proof
+- **WHEN** they call `GET /challenges/:id`
+- **THEN** `me.hasPaymentProof` is `true`
+- **AND** `me` has no `paymentProofUrl` and no `paymentProofCloudinaryId`
 
 #### Scenario: Participant not enrolled
 - **WHEN** a participant who is not enrolled calls `GET /challenges/:id`
@@ -273,6 +282,12 @@ the `participants` key. For an ADMIN the response SHALL keep the full `participa
 - **THEN** `participants` has the full rows with `user.email` and payment data
 - **AND** `me` has the admin's own enrolment with its `paymentStatus` and `isParticipant` is `true`
 
+#### Scenario: Admin rows carry no proof location
+- **GIVEN** a challenge where one participant uploaded a payment proof
+- **WHEN** an admin calls `GET /challenges/:id` or `GET /challenges/:id/participants`
+- **THEN** that participant's row has `hasPaymentProof: true` and the others `false`
+- **AND** no row has `paymentProofUrl` or `paymentProofCloudinaryId`
+
 ### Requirement: Participant roster is admin-only
 `GET /challenges/:id/participants` SHALL be available only to admins.
 
@@ -285,17 +300,19 @@ the `participants` key. For an ADMIN the response SHALL keep the full `participa
 - **THEN** the response lists the enrolled users with `email`, `role` and `active`, as before
 
 ### Requirement: Activity detail is visible only to its owner or an admin
-`GET /activities/:id` SHALL return the activity only to its owner or an admin, with the same
-response shape as before. Any other user SHALL get 403 "No puedes ver esta actividad" and no
-activity data. An unknown id SHALL return 404 to every role.
+`GET /activities/:id` SHALL return the activity only to its owner or an admin, whether its photos
+are private or not. Its photos SHALL follow `activity-photo-access`: each one carries `isPrivate`
+and `thumbUrl`, and the `url` of a private photo MUST NOT open the file. Any other user SHALL get
+403 "No puedes ver esta actividad" and no activity data. An unknown id SHALL return 404 to every
+role.
 
 #### Scenario: Someone else's activity
-- **WHEN** a participant requests an activity that belongs to another participant
+- **WHEN** a participant requests an activity that belongs to another participant, even one whose photos are all public
 - **THEN** the response is 403 "No puedes ver esta actividad"
 
 #### Scenario: Own activity
 - **WHEN** the owner requests their activity
-- **THEN** they receive it, including `heartRateCompliant`
+- **THEN** they receive it, including `heartRateCompliant` and, for each photo, `isPrivate` and `thumbUrl`
 
 #### Scenario: Admin
 - **WHEN** an admin requests any activity

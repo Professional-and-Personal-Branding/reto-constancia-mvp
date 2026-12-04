@@ -2,7 +2,7 @@
 
 - [x] 0.1 The owner approves these artifacts (proposal, design D1–D12; P1–P7 resolved, P8–P9 defaults); no workflow before that
 - [x] 0.2 Branch `chore/ci-publish-ghcr-image` from `develop` (done as `feature/publish-ghcr-image`)
-- [ ] 0.3 The separate Node 22 base-image change (P5) ships in the same release as this workflow or before, and before the first deployment by image (D12)
+- [x] 0.3 The separate Node 22 base-image change (P5) ships in the same release as this workflow or before, and before the first deployment by image (D12)
 
 ## 1. Workflow
 
@@ -26,8 +26,8 @@
 - [x] 3.1 `docs/runbook-despliegue.md`: §8 records the image digest per release; §4 adds "image path: redeploy the previous release's digest" (migrations rule unchanged); procedure for a failed scan on a tag (D12); re-running after the 1-day artifact expired means re-running the whole workflow (D7); after a half-done publication, re-run the tag run first, before any dispatch of that commit (D5); manual deletion of dispatch images after 30 days (D10)
 - [x] 3.2 `docs/gitflow.md`: **create** a "Releases" section (it does not exist): order of steps per `CLAUDE.md`, pushing `vX.Y.Z` publishes the image, a broken image is fixed with a new patch version, never by moving the tag
 - [x] 3.3 `CHANGELOG.md` entry in the next release section (new workflow, no migration, no application variable)
-- [ ] 3.4 `npx --yes @fission-ai/openspec@1.14.0 validate --all --strict`; PR to `develop` with the 3 required jobs green; the owner merges
-- [ ] 3.5 At the release: archive with `openspec archive ci-publish-ghcr-image -y` in `release/X.Y.Z`, leaving section 4 unchecked (see design "Verification and archive")
+- [x] 3.4 `npx --yes @fission-ai/openspec@1.14.0 validate --all --strict`; PR to `develop` with the 3 required jobs green; the owner merges
+- [x] 3.5 At the release: archive with `openspec archive ci-publish-ghcr-image -y` in `release/X.Y.Z`, leaving section 4 unchecked (see design "Verification and archive")
 
 ## 4. Post-release verification (after the tag; tracked here in the archived change, closed by one `docs:` PR to `develop` opened after the release's back-merge)
 

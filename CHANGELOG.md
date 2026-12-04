@@ -5,6 +5,14 @@ Versionado [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [1.16.0] — 2026-12-03
+
+**Esta versión no trae migraciones** (el esquema es el de la 1.15.0; no hay respaldo previo obligatorio más allá del habitual). Es la primera con servicio único (API y web en un contenedor). Para volver a la 1.15.0 se redespliega la 1.15.0 conservando el esquema (no hay nada que revertir). **Desde el servicio único, volver a la 1.15.0 o anterior exige crear el segundo servicio (la web) del Apéndice A de `docs/runbook-despliegue.md`**, porque esas versiones no tienen el supervisor (`npm run build` / `npm start`); la alternativa es corregir hacia adelante con un PR.
+
+**Pendiente fuera de esta release:** el cambio de OpenSpec `single-service-deploy` NO se archiva aquí; sus tareas 0.2 y 5.5 dependen de la fase 1 del trial de Seenode (a cargo del owner) y se archiva en la release siguiente.
+
+**Comprobantes y fotos privadas: cambia el contrato de la API**, así que API y web se despliegan juntas (con el servicio único es automático). Tampoco traen migraciones, dependencias ni variables nuevas. Para volver atrás se redespliega solo el código, sin restaurar nada: lo subido como privado con esta versión no se abre desde la web anterior (se recupera al volver a desplegarla). Antes del primer despliegue y de los primeros archivos reales: los dos conteos y las verificaciones V6 a V16 de `docs/runbook-despliegue.md`, pendientes en la cuenta real.
+
 ### Seguridad
 
 - Fotos de actividad privadas. Al subir cada foto el participante elige si es privada; viene privada,
@@ -73,6 +81,12 @@ Versionado [SemVer](https://semver.org/lang/es/).
 
 ### Cambiado
 
+- Las imágenes de contenedor (`Dockerfile.single-service` y las dos etapas de `backend/Dockerfile`) pasan de
+  Node 20 a `node:22-bookworm-slim` fijada por digest, y `engines.node` de los cuatro `package.json` queda en
+  `>=22 <23` (la CI ya usaba Node 22). Sin migraciones, sin dependencias de la aplicación y sin variables
+  nuevas. Para volver atrás se revierte el cambio (PR) y se publica una versión de parche nueva; la etiqueta ya
+  publicada no se mueve. La publicación en GHCR se vuelve atrás igual (revertir el workflow); las imágenes ya
+  publicadas quedan en el registro.
 - Documentación interna: el agente `implementador` usa `npx tsc --noEmit -p .` como `CLAUDE.md` (no `rtk tsc`) y el runbook (§1.6) indica correr la prueba de humo en Seenode con `--skip-limit`.
 - Runbooks de despliegue en servicio único: `docs/runbook-despliegue.md` (§1 a §4 y §7), `docs/deploy-seenode.md`,
   `docs/despliegue/RUNBOOK-DESPLIEGUE.md` y `docs/despliegue/DECISION-DESPLIEGUE.md` describen un solo Web Service

@@ -6,7 +6,7 @@ revertir y atender incidentes. El detalle de cada pantalla de Seenode está en
 
 | | |
 |---|---|
-| **Versión de referencia** | `v1.15.0` (tag sobre `main`) |
+| **Versión de referencia** | `v1.16.0` (tag sobre `main`) |
 | **Plataforma** | Seenode: **un** Web Service (API NestJS y web Next.js en el mismo contenedor, `npm run build` / `npm start`) + PostgreSQL administrado; Cloudinary para fotos. El esquema de dos servicios queda en el [Apéndice A](#apéndice-a-despliegue-en-dos-servicios-alternativa) |
 | **Servicio único desde** | El código del supervisor (`scripts/start-prod.mjs`, `package.json` de la raíz) llega con la release 1.16.0 (objetivo); antes de ella solo existe el esquema del Apéndice A |
 | **Rama que se despliega** | `main` (solo llega por PR de `release/*`, ver `gitflow.md`) |
@@ -249,7 +249,7 @@ renovación de sesión responde 401 y la web lo envía al login). API y web van 
 único es automático): la web espera que `PATCH /api/users/me/password` responda 200 con tokens.
 Avisa a los participantes. Si es el primer despliegue, sigue el paso 3 de §1.4.
 
-**Versión con comprobantes privados:** no trae migraciones, dependencias ni variables nuevas, pero
+**La 1.16.0, comprobantes privados:** no trae migraciones, dependencias ni variables nuevas, pero
 cambia el contrato de la API (API y web van juntas; con el servicio único es automático). **Antes de
 desplegarla por primera vez**, cuenta los comprobantes públicos que ya existan en la base de
 producción (solo lee):
@@ -265,8 +265,8 @@ nombre con `to_type: authenticated` e `invalidate: true`, y actualiza el `paymen
 El comprobante conserva su id y su fecha de subida, así que su estado de revisión no cambia. Después,
 antes del primer comprobante real, corre V6 a V9 (§1.6).
 
-**Versión con fotos privadas:** no trae migraciones, dependencias ni variables nuevas, pero cambia el
-contrato de la API (API y web van juntas). Va junto con los comprobantes privados o después. **Antes de
+**La 1.16.0, fotos privadas:** no trae migraciones, dependencias ni variables nuevas, pero cambia el
+contrato de la API (API y web van juntas). Sale en la misma versión que los comprobantes privados. **Antes de
 desplegarla por primera vez**, cuenta las fotos públicas que ya existan en la base de producción (solo
 lee):
 
@@ -381,7 +381,7 @@ La 1.14.0 (revocación instantánea de access tokens, filtros de la cola de vali
 
 **La 1.15.0 (reenviar una actividad rechazada) trae una migración** (`add_activity_rejection_history`: la tabla `ActivityRejection` y la columna `DailyActivity.resubmissionCount`, solo agrega y trae un relleno idempotente de los rechazos existentes). No se despliega sin un respaldo verificado de §5.1 con `OK`. Para volver a la 1.14.0 **no hace falta restaurar el respaldo**: se redespliega la 1.14.0 y el esquema se queda como está. Ojo: la 1.14.0 es anterior al supervisor, así que desde el servicio único eso exige crear el segundo servicio del Apéndice A y cambiar `CORS_ORIGIN` y la URL de la API (ver §4, paso 1), o arreglar hacia adelante; en el esquema de dos servicios se despliegan API y web juntas. El cliente de Prisma de la 1.14.0 selecciona columnas explícitas (ignora `resubmissionCount`), nunca lee la tabla nueva, y sus borrados de actividades se propagan por la llave foránea con `ON DELETE CASCADE`. Mientras corre la 1.14.0 los rechazos no se anotan en el historial (y la 1.14.0 aún puede rechazar de nuevo una actividad rechazada y sobrescribir su motivo); el contador de reenvíos no crece; nada se rompe. **Al volver a desplegar la 1.15.0** `migrate deploy` ve la migración ya aplicada y no la repite, así que los rechazos hechos durante la reversión no tienen entrada: en cuanto la API esté arriba, y después del respaldo de §5.1, corre desde `backend/` con la `DATABASE_URL` de producción el relleno de recuperación `npx prisma db execute --file prisma/sql/backfill-activity-rejections.sql` (solo agrega los pares `(actividad, motivo vigente)` que faltan; si no falta ninguno, no inserta nada, y puedes repetirlo). Los motivos que la 1.14.0 sobrescribió con un nuevo rechazo no se recuperan. Quitar el esquema por completo es opcional y solo después de volver al código anterior: `DROP TABLE "ActivityRejection"; ALTER TABLE "DailyActivity" DROP COLUMN "resubmissionCount";` y borrar la fila de la migración en `_prisma_migrations`; restaurar el respaldo no es parte de una reversión y perdería lo escrito desde entonces.
 
-**La versión con comprobantes privados** tampoco trae migraciones ni variables: para volver a la
+**La 1.16.0 (comprobantes privados)** tampoco trae migraciones ni variables: para volver a la
 anterior se redespliega solo el código (API y web juntas) y no hay nada que restaurar. Mientras corre
 la anterior, las subidas vuelven a ser públicas y los comprobantes anteriores y externos se abren como
 antes, pero **los subidos con esta versión no se abren desde la web**: se guardaron sin la firma de
@@ -390,7 +390,7 @@ al volver a desplegar la versión se recupera el acceso y no se pierde nada. Con
 `UPLOAD_DELETE_REPLACED_PROOFS=true`, la anterior responde `not_found` para esos archivos y los
 conserva, y su reporte de huérfanos no los lista.
 
-**Volver atrás desde la versión con fotos privadas** (sin migraciones: solo se redespliega el código).
+**Volver atrás desde la 1.16.0 (fotos privadas)** (sin migraciones: solo se redespliega el código).
 Todas las subidas vuelven a ser públicas y las fotos no privadas se abren como antes. **Las privadas
 subidas con esta versión se ven rotas en la web anterior** (se guardaron sin la firma de entrega); el
 administrador puede verlas en la Media Library de Cloudinary y al volver a desplegar la versión se

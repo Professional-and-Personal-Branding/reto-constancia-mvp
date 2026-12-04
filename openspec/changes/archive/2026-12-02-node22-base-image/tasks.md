@@ -28,5 +28,5 @@
 
 ## 5. Release
 
-- [ ] 5.1 Shipped in the same release as `ci-publish-ghcr-image` or an earlier one, before the first deployment by image; CHANGELOG entry with the rollback (revert; no migration)
-- [ ] 5.2 Archived with `openspec archive node22-base-image -y` in the release branch
+- [x] 5.1 Shipped in the same release as `ci-publish-ghcr-image` or an earlier one, before the first deployment by image; CHANGELOG entry with the rollback (revert; no migration)
+- [x] 5.2 Archived with `openspec archive node22-base-image -y` in the release branch

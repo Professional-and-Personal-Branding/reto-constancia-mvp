@@ -151,6 +151,23 @@ Testing Library, y el corredor ya tiene dónde enchufarlas.
 Cada release se valida corriendo la batería completa en local antes de desplegar. Se anota
 aquí la versión, la fecha, el entorno y el resultado por suite.
 
+### 2026-12-03 · v1.16.0 con comprobantes y fotos privadas (#127 y #128)
+
+La 1.16.0 verificada el 2026-12-02 no llegó a etiquetarse; se le suman estos dos cambios antes de publicarla.
+Entorno: Windows 11, Node 22.23.1, Postgres 16 en Docker (puerto 5433). Base reiniciada con
+`npx prisma migrate reset --force` antes de la batería y antes del validador. Sin migraciones, dependencias ni
+variables nuevas. `npm ci` en `backend/`, `frontend/` y `e2e/`; `npm audit --omit=dev`: 0 avisos en los tres.
+
+**Batería** (`node scripts/run-tests.mjs`): **14 de 14 pasos en verde** a la primera.
+
+**Catálogo** (`node scripts/validate-test-cases.mjs`, commit `87cfc4d`): **186 de 186 casos aprobados** (183
+automatizados, 3 manuales) con 1067 pruebas y 0 fallidas; "Pruebas sin caso: 0". `openspec validate --all --strict`
+(CLI 1.14.0): 20 de 20, tras archivar `private-payment-proofs` y `private-activity-photos`. Siguen activos
+`single-service-deploy` y `edit-pending-activity`, que no forman parte de esta versión.
+
+**Pendiente en la cuenta real** (no automatizable): los dos conteos de archivos públicos y las verificaciones V6 a
+V16 de [`runbook-despliegue.md`](./runbook-despliegue.md) (tarea 5.6 de cada cambio archivado).
+
 ### 2026-12-03 · rama `feature/private-activity-photos-impl` (fotos de actividad privadas)
 
 Entorno: Windows 11, Node 22.23.1, Postgres 16 en Docker (puerto 5433). Base reiniciada con
@@ -191,6 +208,21 @@ Casos nuevos: TC-UP-10, TC-UP-11, TC-FIN-10, TC-FIN-11 y TC-SEC-17. `openspec va
 **Pendiente en la cuenta real** (no automatizable, antes del primer comprobante real): verificaciones V6 a V9 y el
 conteo previo de comprobantes anteriores, según [`runbook-despliegue.md`](./runbook-despliegue.md).
 
+### 2026-12-02 · v1.16.0 (rama `release/1.16.0` al día con `develop` 50abc72, #122 a #126)
+
+Entorno: Windows 11, Node 22.23.1, Postgres 16 en Docker (puerto 5433). Base reiniciada con
+`npx prisma migrate reset --force` antes de la batería y antes del validador. Sin migraciones. `npm ci` en
+`backend/`, `frontend/` y `e2e/`; `npm audit --omit=dev`: 0 avisos en los tres.
+
+**Batería** (`node scripts/run-tests.mjs`): **14 de 14 pasos en verde** a la primera.
+
+**Catálogo** (`node scripts/validate-test-cases.mjs`): **173 de 173 casos aprobados** (170 automatizados,
+3 manuales) con 971 pruebas y 0 fallidas; "Pruebas sin caso: 0". `openspec validate --all --strict` (CLI
+1.14.0): 19 de 19, tras archivar `ci-publish-ghcr-image` (con su sección 4, de verificación posterior al tag,
+sin marcar a propósito) y `node22-base-image`. `single-service-deploy` sigue activo a la espera de la fase 1
+de Seenode. No se repitieron los contenedores: la evidencia es la de la entrada de
+`feature/node22-base-image`.
+
 ### 2026-12-02 · rama `feature/node22-base-image` (imágenes sobre Node 22 fijado por digest)
 
 Entorno: Windows 11, Node 22.23.1, Postgres 16 en Docker (puerto 5433), Docker 29.10.1. Base reiniciada con
@@ -222,6 +254,30 @@ Postgres local (eliminada al terminar):
 En el primer intento Prisma dio P1001 contra `host.docker.internal` (también sin límites de CPU) mientras la IPv4
 directa respondía. No se volvió a reproducir: 32 de 32 `migrate deploy`/`status` conectaron, con la imagen nueva
 y con una de control sobre `node:20-bookworm-slim`, y el humo completo pasó. La causa no quedó determinada.
+
+### 2026-11-24 · v1.16.0 (rama `release/1.16.0`, desde `origin/develop` con #121)
+
+Entorno: Windows 11, Node 22.23.1, Postgres 16 en Docker (puerto 5433), Docker Desktop. Base reiniciada con
+`npx prisma migrate reset --force` antes de la batería y antes del validador. Sin migraciones.
+`npm audit --omit=dev` en `backend/`, `frontend/` y `e2e/`: 0 avisos en los tres.
+
+**Batería** (`node scripts/run-tests.mjs`): **14 de 14 pasos en verde**.
+
+**Catálogo** (`node scripts/validate-test-cases.mjs`): **173 de 173 casos aprobados** (170 automatizados,
+3 manuales) con 971 pruebas y 0 fallidas: unitarias del backend 442, unitarias de la web 92, e2e de API 221,
+recorridos de UI 86, capturas de la guía 27, sesiones paralelas 70 y scripts de la raíz 33; "Pruebas sin
+caso: 0". La primera corrida del validador falló `07-theme.spec.ts` (TC-UI-09, el intermitente ya anotado); la
+segunda, tras reiniciar la base, quedó en verde. `openspec validate --all --strict` (CLI 1.14.0 fijada): 19 de 19.
+
+**Build de producción y contenedor** (primera verificación tras fusionar #117 y #120): `NODE_ENV=production node
+scripts/build-prod.mjs`: `Build OK` (genera `backend/dist-seed/`; el script informa `backend/` 220 MB y
+`frontend/` 324 MB por tamaño de archivos). `docker build -f Dockerfile.single-service` en 1 min 26 s;
+`docker run --memory=512m --cpus=0.2` (puerto 3010, base local por `host.docker.internal:5433`, secretos
+descartables): `du -sh` dentro de la imagen `backend/` 171 MB y `frontend/` 369 MB (540 MB entre los dos, de los
+750 MB del plan); healthcheck `healthy`, 0 reinicios, 146 MiB de 512 MiB tras la prueba de humo.
+`single-service-smoke.mjs http://localhost:3010 --skip-limit`: `OK` con 3 comprobaciones omitidas (el límite de
+login no se verificó). `npm run seed:prod` dentro del contenedor: crea el administrador y omite los datos de demo.
+Contenedor e imagen eliminados al terminar.
 
 ### 2026-11-23 · rama `fix/deploy-smoke-build` (`--skip-limit` y `npm ci --include=dev`)
 
