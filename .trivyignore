@@ -1,0 +1,5 @@
+# CVE-2026-137199 (cross-spawn 7.0.6, dentro del npm de la imagen base node:22-bookworm-slim).
+# Motivo: inyección de comandos que solo ocurre en Windows; la imagen es Linux. No es dependencia de la app
+# y todavía no hay digest de la base con npm corregido (npm 10.9.11 sigue en 7.0.6).
+# Aprobada por el owner. Revisar: 2027-01-15, o antes al actualizar el digest. Vencida la fecha, Trivy vuelve a bloquear.
+CVE-2026-137199 exp:2027-01-15
