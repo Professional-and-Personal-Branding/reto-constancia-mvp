@@ -19,23 +19,26 @@ const ref = refAt >= 0 ? args[refAt + 1] : undefined;
 const positional = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--ref');
 const out = resolve(positional[0] ?? join(root, 'docs', 'runbook-despliegue.standalone.html'));
 
-const markdown = ref
-  ? execFileSync('git', ['show', `${ref}:docs/runbook-despliegue.md`], {
-      cwd: root,
-      encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
-    })
-  : readFileSync(join(root, 'docs', 'runbook-despliegue.md'), 'utf8');
+// El texto y la versión del encabezado salen siempre de la misma referencia
+const read = (path) =>
+  ref
+    ? execFileSync('git', ['show', `${ref}:${path}`], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+    : readFileSync(join(root, path), 'utf8');
+const markdown = read('docs/runbook-despliegue.md');
+const { version } = JSON.parse(read('backend/package.json'));
 
 const template = readFileSync(join(root, 'scripts', 'lib', 'runbook-template.html'), 'utf8');
 const marker = '/*__MD__*/""';
-if (template.split(marker).length !== 2) throw new Error(`La plantilla debe tener exactamente un ${marker}`);
+const versionMarker = '__VERSION__';
+for (const m of [marker, versionMarker]) {
+  if (template.split(m).length !== 2) throw new Error(`La plantilla debe tener exactamente un ${m}`);
+}
 
 // "</" dentro de un <script> cerraría la etiqueta antes de tiempo
 const embedded = JSON.stringify(markdown).replace(/<\//g, '<\\/');
 writeFileSync(
   out,
-  template.replace(marker, () => embedded),
+  template.replace(versionMarker, () => version).replace(marker, () => embedded),
 );
 
 console.log(
