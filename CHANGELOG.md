@@ -5,6 +5,20 @@ Versionado [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [1.16.1] — 2026-12-04
+
+**Esta versión no trae migraciones**, ni dependencias ni variables nuevas, y no cambia el código de la aplicación: existe para que se publique la imagen de la 1.16 en GHCR. El workflow «Publicar imagen» falló con el tag `v1.16.0` por CVE-2026-137199, así que la 1.16.0 no tiene imagen publicada.
+
+**Para volver a la 1.16.0** se redespliega el código del tag `v1.16.0` conservando el esquema (no hay nada que revertir ni restaurar). No hay una imagen de la 1.16.0 en el registro a la que volver.
+
+### Seguridad
+
+- **Excepción temporal de Trivy, vence el 2027-01-15.** `.trivyignore` ignora CVE-2026-137199 (`cross-spawn` 7.0.6 dentro del npm de la imagen base `node:22-bookworm-slim`): la inyección de comandos solo ocurre en Windows, la imagen es Linux y no es una dependencia de la aplicación; todavía no hay un digest de la base con ese npm corregido. La aprobó el owner. Se revisa el 2027-01-15, o antes si se actualiza el digest de la base; pasada esa fecha, Trivy vuelve a bloquear la publicación.
+
+### Corregido
+
+- La versión del encabezado del runbook publicado sale de `backend/package.json` (antes decía siempre v1.6.0). Con `--ref`, el texto y la versión salen de la misma referencia.
+
 ## [1.16.0] — 2026-12-03
 
 **Esta versión no trae migraciones** (el esquema es el de la 1.15.0; no hay respaldo previo obligatorio más allá del habitual). Es la primera con servicio único (API y web en un contenedor). Para volver a la 1.15.0 se redespliega la 1.15.0 conservando el esquema (no hay nada que revertir). **Desde el servicio único, volver a la 1.15.0 o anterior exige crear el segundo servicio (la web) del Apéndice A de `docs/runbook-despliegue.md`**, porque esas versiones no tienen el supervisor (`npm run build` / `npm start`); la alternativa es corregir hacia adelante con un PR.
