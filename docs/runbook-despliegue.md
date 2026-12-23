@@ -17,7 +17,7 @@ revertir y atender incidentes. El detalle de cada pantalla de Seenode está en
 > valida `JWT_*_EXPIRES_IN` al arrancar. Ambos puntos están cubiertos en los pasos de abajo.
 >
 > Camino por omisión: **un solo servicio** (cambio OpenSpec `single-service-deploy`). La validación
-> previa en el período de prueba de Seenode (fase 1: PostgreSQL 16, acceso externo a la base, recursos
+> previa en el período de prueba de Seenode (fase 1: PostgreSQL 18, acceso externo a la base, recursos
 > reales) está en [`despliegue/RUNBOOK-DESPLIEGUE.md`](./despliegue/RUNBOOK-DESPLIEGUE.md); mientras no
 > esté registrada, lo marcado «pendiente de medir en la fase 1» es un supuesto, no una medición de Seenode.
 
@@ -66,7 +66,7 @@ Sin estos puntos en verde **no se despliega**.
 ### 1.2 Base de datos
 
 1. Seenode → **Databases** → **Create database** → PostgreSQL.
-2. Elige **PostgreSQL 16** (pendiente de confirmar en la fase 1 que Seenode lo ofrece).
+2. Elige **PostgreSQL 18**: desde el 2026-12-22 Seenode ya no ofrece la 16. La aplicación y las migraciones se verificaron contra la 18.6 (ver `docs/testing.md` §6, 2026-12-22).
 3. Copia la connection string de **red privada** y agrégale el límite de conexiones del pool de Prisma:
    `...?schema=public&connection_limit=5`. PostgreSQL Basic admite 20 conexiones y hacen falta
    para `migrate deploy`, los respaldos y tu `psql`; sin `connection_limit` el supervisor avisa en los

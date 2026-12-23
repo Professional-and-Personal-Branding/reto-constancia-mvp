@@ -1,0 +1,300 @@
+{
+  "proyecto": {
+    "nombre": "reto-constancia",
+    "ruta": "D:\\projects\\rc-release-1160",
+    "version": null,
+    "tipo": "web con render en servidor, con 1 servicio(s) de soporte en compose"
+  },
+  "estadoDespliegue": {
+    "estado": "decidido-sin-desplegar",
+    "modoSugerido": "ratificar el destino decidido (o panel con él como candidato obligado)",
+    "plataformas": [],
+    "cd": [],
+    "adrs": ["docs/despliegue/DECISION-DESPLIEGUE.md"],
+    "runbooks": [
+      "docs/deploy-seenode.md",
+      "docs/despliegue/DECISION-DESPLIEGUE.md",
+      "docs/despliegue/RUNBOOK-DESPLIEGUE.md",
+      "docs/runbook-despliegue.md",
+      "openspec/changes/single-service-deploy/design.md",
+      "openspec/changes/single-service-deploy/proposal.md",
+      "openspec/changes/single-service-deploy/specs/platform-operations/spec.md",
+      "openspec/changes/single-service-deploy/tasks.md"
+    ],
+    "infra": []
+  },
+  "stack": {
+    "lenguajes": ["typescript (125)", "javascript (3)"],
+    "gestor": "npm",
+    "frameworks": ["next", "react", "nestjs"],
+    "runtime": {
+      "engines": [
+        "node >=22 <23 (backend/package.json)",
+        "node >=22 <23 (e2e/package.json)",
+        "node >=22 <23 (frontend/package.json)",
+        "node >=22 <23 (package.json)"
+      ],
+      "versionFiles": [],
+      "imagenesBase": [
+        "node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb (backend/Dockerfile)",
+        "node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb (Dockerfile.single-service)"
+      ]
+    },
+    "monorepo": false,
+    "paquetes": ["backend/package.json", "e2e/package.json", "frontend/package.json", "package.json"]
+  },
+  "datos": {
+    "motores": ["prisma", "cloudinary", "postgres (compose)"],
+    "prismaProvider": ["postgresql"],
+    "migraciones": ["backend/prisma/migrations/"]
+  },
+  "autenticacion": [
+    "passport",
+    "contraseñas propias (argon2)",
+    "módulo propio: backend/dist-seed/src/auth/, backend/src/auth/"
+  ],
+  "señales": {
+    "procesoPersistente": {
+      "activa": true,
+      "evidencia": ["backend/src/main.ts:14"]
+    },
+    "websockets": {
+      "activa": false,
+      "evidencia": []
+    },
+    "tareasProgramadas": {
+      "activa": false,
+      "evidencia": []
+    },
+    "escribeEnDisco": {
+      "activa": true,
+      "evidencia": ["docker-compose.yml: volúmenes reto_pgdata"],
+      "nota": "Escritura solo en modo de desarrollo o sin almacenamiento externo: backend/src/upload/upload.service.ts:223"
+    },
+    "navegadorSinCabeza": {
+      "activa": false,
+      "evidencia": []
+    },
+    "dependenciasNativas": {
+      "activa": true,
+      "evidencia": ["argon2"]
+    },
+    "contenedores": {
+      "activa": true,
+      "evidencia": ["backend/Dockerfile", "Dockerfile.single-service", "docker-compose.yml"]
+    },
+    "renderEnServidor": {
+      "activa": true,
+      "evidencia": ["next"]
+    },
+    "pwa": {
+      "activa": false,
+      "evidencia": []
+    },
+    "compatibleConBorde": {
+      "activa": false,
+      "evidencia": []
+    }
+  },
+  "contenedores": [
+    {
+      "archivo": "docker-compose.yml",
+      "servicios": ["postgres"],
+      "volumenes": ["reto_pgdata"]
+    }
+  ],
+  "imagenes": ["postgres:16-alpine"],
+  "configuracion": {
+    "variables": [
+      {
+        "nombre": "API_PREFIX",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "CLOUDINARY_API_KEY",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "CLOUDINARY_API_SECRET",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "CLOUDINARY_CLOUD_NAME",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "CLOUDINARY_FOLDER",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "CORS_ORIGIN",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "DATABASE_URL",
+        "en": ["ejemplo"]
+      },
+      {
+        "nombre": "GOOGLE_PRIVATE_KEY",
+        "en": ["código"]
+      },
+      {
+        "nombre": "GOOGLE_SERVICE_ACCOUNT_EMAIL",
+        "en": ["código"]
+      },
+      {
+        "nombre": "GOOGLE_SHEETS_DEFAULT_RANGE",
+        "en": ["código"]
+      },
+      {
+        "nombre": "HOST",
+        "en": ["código"]
+      },
+      {
+        "nombre": "JWT_ACCESS_EXPIRES_IN",
+        "en": ["ejemplo"]
+      },
+      {
+        "nombre": "JWT_REFRESH_EXPIRES_IN",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "JWT_REFRESH_SECRET",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "JWT_SECRET",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "NEXT_PUBLIC_API_URL",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "PORT",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "POSTGRES_DB",
+        "en": ["compose"]
+      },
+      {
+        "nombre": "POSTGRES_PASSWORD",
+        "en": ["compose"]
+      },
+      {
+        "nombre": "POSTGRES_USER",
+        "en": ["compose"]
+      },
+      {
+        "nombre": "PUBLIC_URL",
+        "en": ["código"]
+      },
+      {
+        "nombre": "SEED_ADMIN_EMAIL",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "SEED_ADMIN_NAME",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "SEED_ADMIN_PASSWORD",
+        "en": ["código", "ejemplo"]
+      },
+      {
+        "nombre": "SEED_DEMO",
+        "en": ["código"]
+      },
+      {
+        "nombre": "SWAGGER_ENABLED",
+        "en": ["código"]
+      },
+      {
+        "nombre": "TRUST_PROXY",
+        "en": ["código"]
+      },
+      {
+        "nombre": "UPLOAD_DELETE_REPLACED_PROOFS",
+        "en": ["código"]
+      },
+      {
+        "nombre": "UPLOAD_MAX_BYTES",
+        "en": ["código"]
+      }
+    ],
+    "archivosDeEjemplo": ["backend/.env.example", "frontend/.env.example"],
+    "archivosDeSecretos": [
+      {
+        "archivo": "backend/.env",
+        "ignoradoPorGit": true
+      },
+      {
+        "archivo": "frontend/.env.local",
+        "ignoradoPorGit": true
+      }
+    ]
+  },
+  "calidad": {
+    "build": ["backend:build", "backend:build:seed", "frontend:build", "build"],
+    "pruebas": [
+      "backend:lint",
+      "backend:test",
+      "backend:test:watch",
+      "backend:test:cov",
+      "backend:test:e2e",
+      "e2e:test",
+      "e2e:test:headed",
+      "e2e:test:ui",
+      "e2e:report",
+      "e2e:install:browsers",
+      "frontend:lint",
+      "frontend:test"
+    ],
+    "ci": [".github/workflows/ci.yml", ".github/workflows/publish-image.yml"]
+  },
+  "git": {
+    "esRepo": true,
+    "rama": "release/1.16.0",
+    "ramaPorDefecto": "main",
+    "ramasLocales": 82,
+    "ramasRemotasSinFusionar": [
+      "origin/chore/backmerge-1.15.0",
+      "origin/chore/claude-md-rtk-guidance",
+      "origin/chore/estrategia-despliegue",
+      "origin/chore/pin-openspec-cli",
+      "origin/chore/post-merge-followups",
+      "origin/chore/single-service-deploy-docs",
+      "origin/chore/single-service-deploy-spec",
+      "origin/develop",
+      "origin/docs/ci-publish-ghcr-image",
+      "origin/docs/node22-base-image",
+      "origin/feature/node22-base-image",
+      "origin/feature/publish-ghcr-image",
+      "origin/feature/single-service-deploy",
+      "origin/fix/deploy-smoke-build",
+      "origin/fix/next-15.5.29"
+    ],
+    "totalSinFusionar": 17,
+    "remoto": "https://github.com/Professional-and-Personal-Branding/reto-constancia-mvp.git",
+    "ultimaEtiqueta": "v1.15.0",
+    "limpio": true,
+    "flujo": "gitflow"
+  },
+  "cambiosEnCurso": [
+    {
+      "ruta": "openspec/changes/edit-pending-activity",
+      "tipo": "openspec"
+    },
+    {
+      "ruta": "openspec/changes/single-service-deploy",
+      "tipo": "openspec"
+    }
+  ],
+  "reglasDeFusion": [],
+  "documentos": ["CHANGELOG.md", "CLAUDE.md", "README.md"],
+  "avisos": [
+    "Estado «decidido-sin-desplegar»: no apliques los valores por omisión de presupuesto y tarjeta sin preguntar; modo sugerido: ratificar el destino decidido (o panel con él como candidato obligado)",
+    "Hay 2 change(s) en curso: lo que traen no es una ausencia; informalo en el perfil"
+  ]
+}

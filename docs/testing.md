@@ -151,6 +151,21 @@ Testing Library, y el corredor ya tiene dónde enchufarlas.
 Cada release se valida corriendo la batería completa en local antes de desplegar. Se anota
 aquí la versión, la fecha, el entorno y el resultado por suite.
 
+### 2026-12-22 · v1.16.1 contra PostgreSQL 18.6 (verificación previa al despliegue en Seenode)
+
+Seenode dejó de ofrecer PostgreSQL 16 (la 16.15 figura deshabilitada) y solo queda la 18.6, así que se comprobó
+que la aplicación y las migraciones funcionan en esa versión. Sin cambios de código ni de datos.
+Entorno: Windows 11, Node 22.23.1, contenedor `postgres:18-alpine` (PostgreSQL 18.6, puerto 5433, volumen
+descartable) en lugar del 16 habitual; `develop` en `55daa31`.
+
+**Batería** (`node scripts/run-tests.mjs`): **13 de 13 pasos en verde** (migraciones con `prisma migrate deploy`,
+pruebas e2e de la API, sesiones paralelas y recorridos de Playwright incluidos). Una primera corrida dio 11 de 13:
+las sesiones paralelas y Playwright fallaron con 401 al iniciar sesión como administrador porque la base nueva no
+tenía los datos semilla; tras `npx prisma migrate reset --force` se repitió entera y pasó.
+
+**No cubre:** el servicio de Seenode en sí (sigue sin cuenta cargada), ni el validador del catálogo, que no se
+corrió porque no cambió código. La CI sigue usando PostgreSQL 16.
+
 ### 2026-12-04 · v1.16.1 (rama `release/1.16.1`, desde `develop` con #130 y #131)
 
 Sale para publicar la imagen: `publish-image.yml` falló con el tag `v1.16.0` por CVE-2026-137199 (npm de la imagen

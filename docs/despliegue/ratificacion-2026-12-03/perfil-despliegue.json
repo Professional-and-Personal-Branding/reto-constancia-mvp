@@ -1,0 +1,79 @@
+{
+  "proyecto": {
+    "nombre": "reto-constancia-mvp",
+    "descripcion": "Retos mensuales de constancia: API NestJS 11 + Prisma 5/PostgreSQL 18 (verificado; en CI y local, 16), web Next.js 15, fotos en Cloudinary; API y web en un mismo contenedor con supervisor Node",
+    "ruta": "D:\\projects\\rc-release-1160",
+    "rama": "release/1.16.0 (1.16.0, sin fusionar a main; main es 1.15.0 y no tiene el servicio único)"
+  },
+  "parametros": {
+    "modo": "ratificar",
+    "profundidad": "rapida",
+    "presupuesto": 8,
+    "tarjeta": "si (supuesto)",
+    "audiencia": "equipo",
+    "datos": "sensibles",
+    "ramas": "gitflow"
+  },
+  "estadoActual": {
+    "desplegado": false,
+    "destinoDecidido": "Seenode: 1 Web Service Basic + PostgreSQL Basic (decisión del 2026-11-16 en docs/despliegue/DECISION-DESPLIEGUE.md)",
+    "destinoPropuesto": "Render (app) + Neon (Postgres); guía en D:\\projects\\reto-constancia-mvp\\docs\\despliegue\\GUIA-RENDER-NEON.md",
+    "novedades": [
+      "2026-12-03: la base reto-constancia-db de Seenode (PostgreSQL 18.6, creada el 2026-11-27) figura SUSPENDED desde las 05:20 UTC; saldo $0, sin cargos. Probable fin del trial (inferencia, la API no informa el motivo). No existe aplicación creada en Seenode.",
+      "La recarga mínima por checkout de Seenode es de $10 según la skill seenode-billing.",
+      "Seenode ofrece PostgreSQL 16.15 y 18.6 (observado por su API el 2026-12-03)."
+    ]
+  },
+  "hechos": [
+    {
+      "hecho": "Proceso Node persistente; sin websockets; sin tareas programadas en backend/src",
+      "evidencia": "backend/src/main.ts; grep sin resultados de @Cron/setInterval"
+    },
+    {
+      "hecho": "Un contenedor: prisma migrate deploy, API en loopback 3001, Next en PORT; si un proceso muere termina el contenedor",
+      "evidencia": "scripts/start-prod.mjs; Dockerfile.single-service"
+    },
+    {
+      "hecho": "Pico de memoria medido ~146 MiB; imagen ~540 MB",
+      "entorno": "local",
+      "evidencia": "verificación previa de la release"
+    },
+    {
+      "hecho": "/api/health no consulta la base; /api/health/db sí",
+      "evidencia": "backend/src/health/health.controller.ts"
+    },
+    {
+      "hecho": "El runbook actual pide un monitor sobre /api/health/db cada 5 minutos",
+      "evidencia": "docs/runbook-despliegue.md §1.3"
+    },
+    {
+      "hecho": "Respaldo verificado con restauración antes de cada migración; el script usa pg_dump local o del contenedor postgres:16",
+      "evidencia": "scripts/db-backup.mjs"
+    },
+    {
+      "hecho": "CI de 3 jobs en push y PR a main y develop; el repositorio de GitHub es público",
+      "evidencia": ".github/workflows/ci.yml"
+    },
+    {
+      "hecho": "Hay publicación de imagen en GHCR por tag (workflow nuevo, todavía sin ejecutar en main)",
+      "evidencia": ".github/workflows/publish-image.yml"
+    }
+  ],
+  "supuestos": [
+    {
+      "supuesto": "Decenas de participantes, un reto activo por mes, pocos cientos de peticiones por día",
+      "motivo": "El owner no dio cifras"
+    },
+    { "supuesto": "Base de menos de 1 GB", "motivo": "Sin medición" },
+    { "supuesto": "El owner acepta cargar una tarjeta", "motivo": "No lo confirmó para esta ronda" },
+    { "supuesto": "Ubicación de los participantes desconocida (define la región)", "motivo": "Pendiente de preguntar" }
+  ],
+  "restricciones": [
+    "Costo de hosting y base: hasta 8 USD por mes (Cloudinary en plan gratuito)",
+    "Proceso Node persistente en producción: la app no puede dormirse por inactividad con participantes reales",
+    "Datos sensibles (credenciales, comprobantes de pago, fotos): secretos fuera del repo",
+    "Respaldo verificado con restauración antes de cada migración, con acceso de red a la base",
+    "Volver atrás sin tocar el esquema y poder salir llevándose la base",
+    "Cuentas, pagos y secretos los maneja el owner; ningún recurso sin su confirmación"
+  ]
+}
