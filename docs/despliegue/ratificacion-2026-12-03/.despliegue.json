@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "actualizado": "2026-12-03",
+  "estado": "decidido-sin-desplegar",
+  "modo": "ratificar",
+  "parametros": {
+    "profundidad": "rapida",
+    "presupuestoUsdMes": 8,
+    "tarjeta": "si",
+    "audiencia": "equipo",
+    "datos": "sensibles",
+    "ramas": "gitflow",
+    "salida": "docs/despliegue/ratificacion-2026-12-03"
+  },
+  "decision": {
+    "plataforma": "seenode",
+    "planB": "render-neon",
+    "fecha": "2026-12-03",
+    "regla": "mayoria-de-primeros",
+    "consenso": { "primeros": 3, "jueces": 3 },
+    "arbitro": null,
+    "documento": "docs/despliegue/ratificacion-2026-12-03/DECISION-DESPLIEGUE.md"
+  },
+  "condiciones": [
+    {
+      "id": "C1",
+      "texto": "Saldo cargado, base en PostgreSQL 18 y 2FA (owner)",
+      "origen": "A-seenode-5",
+      "fase": 1,
+      "cerrada": false
+    },
+    {
+      "id": "C2",
+      "texto": "Lista de IP o SSL en la base (owner y Claude)",
+      "origen": "A-seenode-9",
+      "fase": 2,
+      "cerrada": false
+    },
+    {
+      "id": "C3",
+      "texto": "Respaldo verificado con datos ficticios (owner)",
+      "origen": "juez:seguridad",
+      "fase": 3,
+      "cerrada": false
+    },
+    {
+      "id": "C4",
+      "texto": "Basic alcanza en build, disco, memoria y login (Claude)",
+      "origen": "A-seenode-15",
+      "fase": 3,
+      "cerrada": false
+    },
+    {
+      "id": "C5",
+      "texto": "TRUST_PROXY verificado con dos redes (owner)",
+      "origen": "A-seenode-17",
+      "fase": 3,
+      "cerrada": false
+    }
+  ],
+  "runbook": {
+    "documento": "docs/despliegue/ratificacion-2026-12-03/RUNBOOK-DESPLIEGUE.md",
+    "fases": [
+      { "n": 1, "nombre": "A: cuenta", "quien": "Owner", "terminada": false, "fecha": null },
+      { "n": 2, "nombre": "B: acceso a la base", "quien": "Owner y Claude", "terminada": false, "fecha": null },
+      {
+        "n": 3,
+        "nombre": "C: aplicación y verificación",
+        "quien": "Owner y Claude",
+        "terminada": false,
+        "fecha": null
+      },
+      { "n": 4, "nombre": "D: antes de datos reales", "quien": "Owner y Claude", "terminada": false, "fecha": null },
+      { "n": 5, "nombre": "E: llevar a main", "quien": "Owner y Claude", "terminada": false, "fecha": null }
+    ]
+  },
+  "reabrirSi": [
+    "Basic no alcanza para el build, la memoria o el login",
+    "La base no ofrece control del acceso público ni SSL",
+    "El respaldo verificado no funciona contra Seenode",
+    "El costo mensual supera 8 USD"
+  ]
+}
